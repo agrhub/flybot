@@ -233,10 +233,12 @@ function assess(m, baseline, count = 0, { daylight = true, sticky = true } = {})
 
 /**
  * Measure a snapshot's photo, store the result on the snapshot and its camera, and alert the
- * people watching the camera when the same problem shows up twice in a row.
+ * people watching the camera when the same problem shows up twice in a row. `history`: a photo
+ * older than the camera's latest (sent late by its store-and-forward queue): stored on the
+ * snapshot only, no change from the latest thumbnail, no camera state, no alert.
  * Returns the stored quality, or null if the photo could not be read.
  */
-async function checkSnapshot(snapshot, buffer, { count = 0 } = {}) {
+async function checkSnapshot(snapshot, buffer, { count = 0, history = false } = {}) {
     const camera = await Camera.findOne({ deviceSerial: snapshot.deviceSerial }).select('trapKind +qualityThumb').lean();
     // A CamOS camera (0.9.0+) measured its own photo with these formulas: no decode here. Any other camera
     // (EZVIZ, older CamOS) is measured here, with the change from its previous photo's thumbnail.
@@ -253,7 +255,7 @@ async function checkSnapshot(snapshot, buffer, { count = 0 } = {}) {
         metrics = metricsOf(sample);
         size = { width: sample.imageWidth, height: sample.imageHeight };
         thumb = thumbnailOf(sample);
-        change = changeOf(thumb, camera?.qualityThumb ? Buffer.from(camera.qualityThumb, 'base64') : null);
+        change = history ? null : changeOf(thumb, camera?.qualityThumb ? Buffer.from(camera.qualityThumb, 'base64') : null);
     }
     metrics.coverage = coverageOf(snapshot.aiResults?.insects, size?.width, size?.height);
     const baseline = await baselineFor(snapshot.deviceSerial);
@@ -261,6 +263,10 @@ async function checkSnapshot(snapshot, buffer, { count = 0 } = {}) {
     const sticky = camera?.trapKind !== 'lure';
     const issues = assess(metrics, baseline, count, { daylight: hour >= DAYLIGHT_HOURS[0] && hour < DAYLIGHT_HOURS[1], sticky });
     const quality = { ...metrics, ...(change !== null ? { change } : {}), source: thumb ? 'server' : 'camera', issues, checkedAt: new Date() };
+    if (history) {
+        await Snapshot.updateOne({ _id: snapshot._id }, { $set: { quality } });
+        return quality;
+    }
 
     const previous = await Snapshot.findOne({
         deviceSerial: snapshot.deviceSerial,

@@ -14,12 +14,13 @@ const snapshotEvents = require('../services/snapshotEvents');
  * After a snapshot's AI analysis: pest threshold, card change, plot and surge alerts, and the
  * repeated AI failure alert. Never throws.
  */
-async function checkAlerts(deviceSerial, snapshotId) {
+async function checkAlerts(deviceSerial, snapshotId, { history = false } = {}) {
     try {
         const analyzed = await Snapshot.findById(snapshotId);
         const succeeded = !!analyzed?.aiProcessed;
         await notificationService.recordAiResult(deviceSerial, succeeded);
-        if (succeeded) {
+        // A late photo older than one already stored says nothing about the trap now
+        if (succeeded && !history) {
             const count = notificationService.countPests(analyzed.aiResults?.summary);
             await notificationService.checkPestThreshold(deviceSerial, count);
             await maintenanceService.detectCardChange(deviceSerial, analyzed, count);
@@ -35,9 +36,10 @@ async function checkAlerts(deviceSerial, snapshotId) {
  * Store one photo of a camera: upload to S3, the Snapshot row, the camera thumbnail. Returns the
  * saved document. `trigger`: 'sentinel' (an extra photo FlyBot Sentinel asked for; the camera's
  * schedule is not moved), or what a CamOS camera said ('schedule' | 'rpc' | 'boot'); `meta`:
- * what the camera sent with the photo; `capturedAt`: when it was taken (default now).
+ * what the camera sent with the photo; `capturedAt`: when it was taken (default now); `latest`
+ * false: an older photo arriving late (CamOS store-and-forward), which leaves the thumbnail alone.
  */
-async function storeSnapshot(deviceSerial, buffer, { trigger, meta, capturedAt } = {}) {
+async function storeSnapshot(deviceSerial, buffer, { trigger, meta, capturedAt, latest = true } = {}) {
     const fileName = `${deviceSerial}_${Date.now()}.jpg`;
     const s3Key = `snapshots/${deviceSerial}/${fileName}`;
 
@@ -65,6 +67,7 @@ async function storeSnapshot(deviceSerial, buffer, { trigger, meta, capturedAt }
     }
 
     // Save thumbnail image to Camera for display across cameras and settings pages
+    if (!latest) return savedDoc;
     try {
         await Camera.updateMany(
             { deviceSerial: deviceSerial },
@@ -87,9 +90,11 @@ async function storeSnapshot(deviceSerial, buffer, { trigger, meta, capturedAt }
  * After a photo is stored: the AI analysis, the alerts, the quality check and the
  * snapshot_analyzed webhook. `picUrl`: a link the Roboflow provider can fetch the photo from.
  * With AI_PROVIDER=sentinel no cloud model runs here: the photo waits for
- * POST /api/sentinel/analysis, and its alerts run then. Never throws.
+ * POST /api/sentinel/analysis, and its alerts run then. `history`: a CamOS photo sent late that is
+ * older than one already stored: analyzed and measured, but no alert and no camera quality state.
+ * Never throws.
  */
-async function finishSnapshot(savedDoc, buffer, { picUrl = null } = {}) {
+async function finishSnapshot(savedDoc, buffer, { picUrl = null, history = false } = {}) {
     const deviceSerial = savedDoc.deviceSerial;
     // A photo of a self-registered camera nobody claimed yet: analyzed (rule planner), but it
     // alerts nobody, gets no quality notice and no webhook (CONTRACTS 2a.3)
@@ -110,7 +115,7 @@ async function finishSnapshot(savedDoc, buffer, { picUrl = null } = {}) {
             console.log(`📸 Snapshot saved & sent to AI: ${deviceSerial}`);
 
             // 5. Alerts: pest threshold reached, or AI analysis failing repeatedly
-            await checkAlerts(deviceSerial, savedDoc._id);
+            await checkAlerts(deviceSerial, savedDoc._id, { history });
         } else {
             console.log(`📸 Snapshot saved, waiting for the Sentinel analysis: ${deviceSerial}`);
         }
@@ -119,7 +124,7 @@ async function finishSnapshot(savedDoc, buffer, { picUrl = null } = {}) {
         try {
             const analyzed = await Snapshot.findById(savedDoc._id).lean();
             const count = analyzed?.aiProcessed ? notificationService.countPests(analyzed.aiResults?.summary) : 0;
-            await imageQuality.checkSnapshot(analyzed || savedDoc, buffer, { count });
+            await imageQuality.checkSnapshot(analyzed || savedDoc, buffer, { count, history });
         } catch (qualityErr) {
             console.error(`⚠️ Image quality check failed (${deviceSerial}):`, qualityErr.message);
         }

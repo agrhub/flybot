@@ -144,6 +144,8 @@ snapshotSchema.pre('save', function keepPestCount() {
 // Retention cleanup scans by age only
 snapshotSchema.index({ createdAt: 1 });
 snapshotSchema.index({ expiresAt: 1 }, { sparse: true });
+// A CamOS photo sent again (lost answer, store-and-forward queue) is stored once: unique capture id per camera
+snapshotSchema.index({ deviceSerial: 1, 'meta.captureId': 1 }, { unique: true, partialFilterExpression: { 'meta.captureId': { $type: 'string' } } });
 // Sentinel console: traces by id, and the latest traces
 snapshotSchema.index({ 'lambda.traceId': 1 }, { sparse: true });
 

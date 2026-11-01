@@ -188,6 +188,100 @@ test('snapshot: a photo a camera uploads answers a pending snapshot.now; the per
     }
 });
 
+test('snapshot: a late capture from the camera queue keeps its time, is stored once and does not replace newer data', async () => {
+    const owner = await createUser({ role: 'manager' });
+    const { token } = await pairedCamera(owner, 'ESP32S3-0004');
+    const headers = deviceHeaders('ESP32S3-0004', token);
+    const send = async (image, meta) => {
+        const mp = multipart(image, meta);
+        return json(await request('/api/device/snapshot', { method: 'POST', body: mp.body, headers: { ...headers, ...mp.headers } }));
+    };
+    // Every photo gets a count, so the pest alerts would run; they are counted here
+    const notificationService = require('../src/services/notificationService');
+    const analyze = aiService.analyzeSnapshot, threshold = notificationService.checkPestThreshold;
+    const analyzed = [], alerted = [];
+    aiService.analyzeSnapshot = async (b64, id) => {
+        analyzed.push(String(id));
+        await models.Snapshot.updateOne({ _id: id }, { $set: { aiProcessed: true, aiResults: { detected: true, summary: { 'fruit fly': 3 } } } });
+        return true;
+    };
+    notificationService.checkPestThreshold = async (serial, count) => { alerted.push(count); };
+    const settled = async (id) => {
+        let doc;
+        for (let i = 0; i < 50 && !doc?.quality?.checkedAt; i++) {
+            await new Promise(r => setTimeout(r, 100));
+            doc = await models.Snapshot.findById(id).lean();
+        }
+        return doc;
+    };
+    try {
+        // The slot's own photo first, then a capture the camera kept on its card for three days
+        const fresh = await send(realJpeg(), { capturedAt: new Date(Date.now() - 30 * 1000).toISOString(), trigger: 'schedule', captureId: '6ae6f180aaaa', fw: '0.9.3' });
+        assert.equal(fresh.status, 200, JSON.stringify(fresh.body));
+        await settled(fresh.body.snapshotId);
+        const freshCam = await models.Camera.findOne({ deviceSerial: 'ESP32S3-0004' }).lean();
+        const lateAt = new Date(Date.now() - 3 * 24 * 3600 * 1000);
+        lateAt.setMilliseconds(0);
+        const lateMeta = { capturedAt: lateAt.toISOString(), trigger: 'schedule', captureId: '6ae1a2b3c4d5', queued: true, fw: '0.9.3' };
+        const late = await send(realJpeg(80, 60), lateMeta);
+        assert.equal(late.status, 200, JSON.stringify(late.body));
+        assert.notEqual(late.body.duplicate, true);
+        const lateDoc = await settled(late.body.snapshotId);
+        assert.equal(lateDoc.createdAt.toISOString(), lateAt.toISOString(), 'filed at its capture time');
+        assert.equal(lateDoc.meta.captureId, '6ae1a2b3c4d5');
+        assert.equal(lateDoc.meta.queued, true);
+        assert.equal(lateDoc.aiProcessed, true, 'detection ran as usual');
+        assert.ok(lateDoc.quality?.checkedAt, 'its quality is measured');
+        assert.equal(lateDoc.quality.change, undefined, 'no change from a newer photo');
+        assert.ok(analyzed.includes(late.body.snapshotId));
+        const cam = await models.Camera.findOne({ deviceSerial: 'ESP32S3-0004' }).lean();
+        assert.equal(cam.thumbnailUrl, freshCam.thumbnailUrl, 'an older photo does not replace the thumbnail');
+        assert.equal(cam.lastCaptureAt.getTime(), freshCam.lastCaptureAt.getTime(), 'nor move the last capture back');
+        assert.deepEqual(alerted, [3], 'no pest alert from the old photo');
+
+        // Sent again (the answer was lost): the first one stands, analyzed once
+        const again = await send(realJpeg(80, 60), lateMeta);
+        assert.equal(again.status, 200);
+        assert.equal(again.body.snapshotId, late.body.snapshotId);
+        assert.equal(again.body.duplicate, true);
+        assert.equal(await models.Snapshot.countDocuments({ deviceSerial: 'ESP32S3-0004', 'meta.captureId': '6ae1a2b3c4d5' }), 1);
+        assert.equal(analyzed.filter(id => id === late.body.snapshotId).length, 1);
+
+        // Two copies at once: the unique index keeps one
+        const twinMeta = { capturedAt: new Date(Date.now() - 3600 * 1000).toISOString(), trigger: 'rpc', captureId: '6ae6e000beef', queued: true };
+        const twins = await Promise.all([send(JPEG(400), twinMeta), send(JPEG(400), twinMeta)]);
+        assert.deepEqual(twins.map(r => r.status), [200, 200]);
+        assert.equal(twins[0].body.snapshotId, twins[1].body.snapshotId);
+        assert.equal(await models.Snapshot.countDocuments({ 'meta.captureId': '6ae6e000beef' }), 1);
+
+        // A queued capture beyond the 7 days a camera clock is trusted is still filed at its time; one past 31 days,
+        // or without a time, is refused (the camera drops it)
+        const tenDays = new Date(Date.now() - 10 * 24 * 3600 * 1000);
+        tenDays.setMilliseconds(0);
+        const old = await send(JPEG(300), { capturedAt: tenDays.toISOString(), captureId: '6ad00000aaaa', queued: true });
+        assert.equal(old.status, 200);
+        assert.equal((await models.Snapshot.findById(old.body.snapshotId).lean()).createdAt.toISOString(), tenDays.toISOString());
+        const tooOld = await send(JPEG(300), { capturedAt: new Date(Date.now() - 40 * 24 * 3600 * 1000).toISOString(), captureId: '6ac00000aaaa', queued: true });
+        assert.equal(tooOld.status, 400);
+        assert.equal((await send(JPEG(300), { captureId: '6ac00000bbbb', queued: true })).status, 400);
+
+        // The same capture id on another camera is another photo
+        const other = await pairedCamera(owner, 'ESP32S3-0005');
+        const mp = multipart(JPEG(300), lateMeta);
+        const res = await json(await request('/api/device/snapshot', { method: 'POST', body: mp.body, headers: { ...deviceHeaders('ESP32S3-0005', other.token), ...mp.headers } }));
+        assert.equal(res.status, 200);
+        assert.notEqual(res.body.snapshotId, late.body.snapshotId);
+        assert.notEqual(res.body.duplicate, true);
+        // With no newer photo there, the late one is the camera's latest: it becomes the thumbnail
+        const cam5 = await models.Camera.findOne({ deviceSerial: 'ESP32S3-0005' }).lean();
+        assert.equal(cam5.thumbnailUrl, (await models.Snapshot.findById(res.body.snapshotId).lean()).imageUrl);
+        assert.equal(cam5.lastCaptureAt.toISOString(), lateAt.toISOString());
+    } finally {
+        aiService.analyzeSnapshot = analyze;
+        notificationService.checkPestThreshold = threshold;
+    }
+});
+
 test('time, ota and the IoT rule webhook', async () => {
     const owner = await createUser({ role: 'manager' });
     const { token } = await pairedCamera(owner, 'ESP32S3-0003');

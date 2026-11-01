@@ -269,6 +269,7 @@
     "aws_image_part_required": "image part is required.",
     "aws_image_at_most_bytes": "image must be at most {bytes} bytes.",
     "aws_image_must_be_jpeg": "image must be a JPEG.",
+    "aws_queued_capture_time": "A queued capture needs its capturedAt, at most 31 days old.",
     "aws_action_must_be_one_of": "action must be one of {list}.",
     "aws_set_interval_needs_minutes": "set_interval needs minutes, one of {list}.",
     "aws_set_isp_camos_only": "Image settings (set_isp) can only be changed on a CamOS camera.",

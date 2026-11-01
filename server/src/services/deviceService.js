@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const env = require('../config/env');
-const { Camera } = require('../models');
+const { Camera, Snapshot } = require('../models');
 const { CAPTURE_INTERVALS, deviceSchedules } = require('./captureSchedule');
 
 /**
@@ -17,6 +17,13 @@ const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const MAX_META_BYTES = 8 * 1024;
 // A paused camera is told to come back this much later
 const DISABLED_RETRY_MS = 6 * 60 * 60 * 1000;
+// A camera clock this far off (no NTP yet) is not trusted: the photo is filed at the upload time
+const CLOCK_TRUST_MS = 7 * 24 * 60 * 60 * 1000;
+// A capture sent late from the camera's store-and-forward queue (meta.queued) is filed at its own time up to this old
+// (the camera drops its records after 30 days)
+const QUEUED_MAX_AGE_MS = 31 * 24 * 60 * 60 * 1000;
+// The camera's own id of a capture (camos-esp32-trap: 12 hex), sent with every photo: a photo sent twice is stored once
+const CAPTURE_ID = /^[A-Za-z0-9_-]{6,40}$/;
 
 const sha256 = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
 const newToken = () => crypto.randomBytes(32).toString('base64url');
@@ -157,6 +164,8 @@ function readMeta(raw) {
             location,
             quality: qualityOf(meta.quality),
             fw: typeof meta.fw === 'string' ? meta.fw.slice(0, 40) : undefined,
+            captureId: typeof meta.captureId === 'string' && CAPTURE_ID.test(meta.captureId) ? meta.captureId : undefined,
+            queued: meta.queued === true ? true : undefined,
             model: typeof meta.model === 'string' && /^[A-Za-z0-9._-]{1,64}$/.test(meta.model) ? meta.model : undefined
         })
     };
@@ -169,10 +178,29 @@ function nextWakeAt(camera, now = new Date()) {
     return new Date(now.getTime() + minutes * 60 * 1000);
 }
 
+/** The photo with this capture id the camera sent before, or null. */
+function sentBefore(camera, captureId) {
+    if (!captureId) return null;
+    return Snapshot.findOne({ deviceSerial: camera.deviceSerial, 'meta.captureId': captureId }).select('_id').lean();
+}
+
+/** The answer to a photo FlyBot already has (sent again after a lost answer, or from the camera's queue). */
+async function alreadyStored(camera, existing, now) {
+    await Camera.updateMany({ deviceSerial: camera.deviceSerial }, { $set: { 'device.lastSeenAt': now, 'device.sleeping': false } });
+    return { status: 200, body: { ok: true, snapshotId: String(existing._id), duplicate: true, nextWakeAt: nextWakeAt(camera, now).toISOString() } };
+}
+
 /**
  * POST /api/device/snapshot: store the photo (same pipeline as EZVIZ photos), remember what the
  * camera reported, answer right away and analyze in the background (a camera on battery must
  * not wait for the Lambda). Returns { status, body }.
+ *
+ * Late captures (camos-esp32-trap store-and-forward: meta.queued, the photo kept on the card while
+ * the network was down): filed at their own capturedAt (up to QUEUED_MAX_AGE_MS old), analyzed as
+ * usual. One older than a photo FlyBot already has is history: it does not become the camera's
+ * thumbnail, quality state or alert (cron/captureJob.js finishSnapshot `history`).
+ * meta.captureId: a photo whose id this camera sent before is not stored again; the answer
+ * carries the first snapshotId and duplicate: true.
  */
 async function storeDeviceSnapshot(camera, { image, meta: rawMeta, imageType }, now = new Date()) {
     if (!Buffer.isBuffer(image) || !image.length) return { status: 400, body: { ok: false, error: 'bad_request', message: 'image part is required.' } };
@@ -188,19 +216,37 @@ async function storeDeviceSnapshot(camera, { image, meta: rawMeta, imageType }, 
         require('./firmwareService').cameraAwake(camera.deviceSerial);
         return { status: 403, body: { ok: false, error: 'disabled', message: 'This camera is paused by an administrator.', nextWakeAt: new Date(now.getTime() + DISABLED_RETRY_MS).toISOString() } };
     }
+    // Sent before (the answer was lost, or the queue sends it again): the first one stands
+    const existing = await sentBefore(camera, m.captureId);
+    if (existing) return alreadyStored(camera, existing, now);
+    // A late capture keeps its own time, within limits
+    const age = m.capturedAt ? now.getTime() - m.capturedAt.getTime() : null;
+    if (m.queued && (age === null || age > QUEUED_MAX_AGE_MS || age < -CLOCK_TRUST_MS)) {
+        return { status: 400, body: { ok: false, error: 'bad_request', message: 'A queued capture needs its capturedAt, at most 31 days old.' } };
+    }
     // Self-registered cameras: 1 photo an hour while unclaimed, the demo's daily cap after
     const registration = require('./registrationService');
     const limited = await registration.uploadLimit(camera, now);
     if (limited) return limited;
     // A clock far off (no NTP yet) must not file the photo in the past or the future
-    const capturedAt = m.capturedAt && Math.abs(m.capturedAt.getTime() - now.getTime()) < 7 * 24 * 3600 * 1000 ? m.capturedAt : now;
+    const capturedAt = m.capturedAt && (m.queued || Math.abs(age) < CLOCK_TRUST_MS) ? m.capturedAt : now;
+    // A late capture older than a photo already stored is history (no thumbnail, camera quality or alert from it)
+    const history = !!m.queued && !!(await Snapshot.exists({ deviceSerial: camera.deviceSerial, createdAt: { $gt: capturedAt } }));
 
     const captureJob = require('../cron/captureJob');
-    const saved = await captureJob.storeSnapshot(camera.deviceSerial, image, { trigger: m.trigger, meta: m, capturedAt });
+    let saved;
+    try {
+        saved = await captureJob.storeSnapshot(camera.deviceSerial, image, { trigger: m.trigger, meta: m, capturedAt, latest: !history });
+    } catch (err) {
+        // The same capture id arrived twice at once (unique index): the first one stands
+        const first = err?.code === 11000 ? await sentBefore(camera, m.captureId) : null;
+        if (first) return alreadyStored(camera, first, now);
+        throw err;
+    }
     if (camera.selfRegistered && camera.unclaimed) await registration.markUnclaimedPhoto(saved, now);
     const set = strip({
         status: 1,
-        lastCaptureAt: now,
+        lastCaptureAt: m.queued ? undefined : now,
         'device.lastSeenAt': now,
         'device.sleeping': false,
         'device.fw': m.fw,
@@ -211,7 +257,8 @@ async function storeDeviceSnapshot(camera, { image, meta: rawMeta, imageType }, 
         'device.battery': m.battery,
         'device.location': m.location
     });
-    await Camera.updateMany({ deviceSerial: camera.deviceSerial }, { $set: set });
+    // A late capture moves the last capture time forward only
+    await Camera.updateMany({ deviceSerial: camera.deviceSerial }, { $set: set, ...(m.queued ? { $max: { lastCaptureAt: capturedAt } } : {}) });
     // Awake: a reported version may finish a firmware update, and a pending one can go now
     const firmware = require('./firmwareService');
     Promise.resolve(m.fw ? firmware.versionReported(camera.deviceSerial, m.fw, now) : null)
@@ -220,10 +267,10 @@ async function storeDeviceSnapshot(camera, { image, meta: rawMeta, imageType }, 
     if (m.location) await require('../platforms/camos').followLocation(camera.deviceSerial, m.location).catch(() => {});
     // A GPS fix in another timezone: the shadow's tz follows (no-op when it did not change)
     if (m.location) require('./timezoneService').syncCamera(camera.deviceSerial).catch(() => {});
-    // Whoever asked for this photo (platforms/camos.js snapshot) gets it now
-    require('../platforms/camos').snapshotArrived(camera.deviceSerial, saved);
+    // Whoever asked for this photo (platforms/camos.js snapshot) gets it now; a late one from the queue is not it
+    if (!m.queued) require('../platforms/camos').snapshotArrived(camera.deviceSerial, saved);
     // AI, alerts, quality, webhook: in the background
-    captureJob.finishSnapshot(saved, image).catch(err => console.error(`❌ Device photo processing failed (${camera.deviceSerial}):`, err.message));
+    captureJob.finishSnapshot(saved, image, { history }).catch(err => console.error(`❌ Device photo processing failed (${camera.deviceSerial}):`, err.message));
     return {
         status: 200,
         body: { ok: true, snapshotId: String(saved._id), nextWakeAt: (camera.selfRegistered && camera.unclaimed ? registration.unclaimedNextWake(now) : nextWakeAt(camera, now)).toISOString() }
@@ -246,6 +293,7 @@ module.exports = {
     TOKEN,
     MAX_IMAGE_BYTES,
     PROVISION_TTL_MS,
+    QUEUED_MAX_AGE_MS,
     sha256,
     issueProvisionToken,
     pair,

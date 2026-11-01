@@ -269,6 +269,7 @@
     "aws_image_part_required": "Cần có phần image.",
     "aws_image_at_most_bytes": "image tối đa {bytes} byte.",
     "aws_image_must_be_jpeg": "image phải là JPEG.",
+    "aws_queued_capture_time": "Ảnh gửi muộn cần có capturedAt, cũ nhất 31 ngày.",
     "aws_action_must_be_one_of": "action phải là một trong {list}.",
     "aws_set_interval_needs_minutes": "set_interval cần minutes, một trong {list}.",
     "aws_set_isp_camos_only": "Thiết lập hình ảnh (set_isp) chỉ đổi được trên camera CamOS.",
