@@ -213,8 +213,9 @@ async function autoCaptureDueCameras() {
     captureRunInProgress = true;
     try {
         // CamOS cameras take their photos by their own schedule (shadow capture.intervalMin) and
-        // upload them to the device API: only EZVIZ cameras are polled here
-        const cameras = await Camera.find({ $or: [{ platform: 'ezviz' }, { platform: { $exists: false } }], 'adminDisabled.at': { $exists: false } })
+        // upload them to the device API: only EZVIZ cameras and those of a CamOS server (platforms/camosServer.js,
+        // asked for a photo through its Open API) are polled here
+        const cameras = await Camera.find({ $or: [{ platform: { $in: ['ezviz', 'camosServer'] } }, { platform: { $exists: false } }], 'adminDisabled.at': { $exists: false } })
             .select('deviceSerial captureIntervalMinutes captureDaytimeOnly lastCaptureAt sentinelInterval');
         let due = dueSerials(cameras, new Date());
         // Each workspace plan allows so many photos per camera a day (services/entitlements.js)

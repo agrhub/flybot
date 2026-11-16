@@ -74,7 +74,7 @@ function filterOf(query, owners) {
             { 'device.imei': pattern }, { 'device.iccid': pattern }, { userId: { $in: owners } }
         ] });
     }
-    if (['ezviz', 'camos', 'kinesis'].includes(query.platform)) {
+    if (['ezviz', 'camos', 'camosServer', 'kinesis'].includes(query.platform)) {
         and.push(query.platform === 'ezviz' ? { $or: [{ platform: 'ezviz' }, { platform: { $exists: false } }] } : { platform: query.platform });
     }
     if (typeof query.model === 'string' && query.model.trim()) and.push({ model: query.model.trim().slice(0, 64) });

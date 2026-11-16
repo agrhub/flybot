@@ -16,7 +16,7 @@ const shareSchema = new mongoose.Schema({
     orgRole: { type: String, enum: ['owner', 'manager', 'member', null], default: null }
 }, { _id: false });
 
-const PLATFORMS = ['ezviz', 'camos', 'kinesis', 'simulated'];
+const PLATFORMS = ['ezviz', 'camos', 'camosServer', 'kinesis', 'simulated'];
 
 /**
  * A CamOS camera (ESP32 trap, AMB82) reached through AWS IoT Core and the device API
