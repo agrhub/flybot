@@ -31,20 +31,20 @@
       type="info"
       :closable="false"
       show-icon
-      :title="newCameraForm.platform === 'camos' ? t('cameras.platformHint.camos') : t('cameras.connectPrompt')"
+      :title="['camos', 'camosServer'].includes(newCameraForm.platform) ? t(`cameras.platformHint.${newCameraForm.platform}`) : t('cameras.connectPrompt')"
       class="mb-4"
     />
 
     <el-form label-position="top" @submit.prevent>
-      <!-- EZVIZ cloud camera, or a CamOS trap camera on AWS IoT Core -->
+      <!-- EZVIZ cloud camera, a CamOS trap camera on AWS IoT Core, or a camera of a CamOS server -->
       <el-form-item :label="t('cameras.platformLabel')">
         <el-radio-group v-model="newCameraForm.platform" data-test="platform">
-          <el-radio-button v-for="p in ['ezviz', 'camos']" :key="p" :value="p">{{ t(`cameras.platform.${p}`) }}</el-radio-button>
+          <el-radio-button v-for="p in ['ezviz', 'camos', 'camosServer']" :key="p" :value="p">{{ t(`cameras.platform.${p}`) }}</el-radio-button>
         </el-radio-group>
       </el-form-item>
 
       <!-- CamOS: scan the label QR (CAMOS:1;SN:...;VC:...;;) instead of typing -->
-      <div v-if="newCameraForm.platform === 'camos'" class="flex flex-col gap-2 mb-4" data-test="camos-scan">
+      <div v-if="['camos', 'camosServer'].includes(newCameraForm.platform)" class="flex flex-col gap-2 mb-4" data-test="camos-scan">
         <div v-if="scanning" class="add-scanner">
           <video ref="videoRef" autoplay playsinline muted class="w-full h-full object-cover"></video>
           <el-button class="add-scanner__stop" size="small" @click="stopScan">{{ t('common.cancel') }}</el-button>
@@ -62,7 +62,7 @@
         />
       </el-form-item>
 
-      <el-form-item :label="newCameraForm.platform === 'camos' ? t('claim.code') : t('cameras.validateCode')">
+      <el-form-item :label="['camos', 'camosServer'].includes(newCameraForm.platform) ? t('claim.code') : t('cameras.validateCode')">
         <el-input
           v-model="newCameraForm.validateCode"
           :placeholder="t('cameras.codeDialogInputPlaceholder')"
@@ -122,7 +122,7 @@ const { canScan, scanning, scanError, videoRef, startScan, stopScan } = useClaim
   if (parsed?.verifyCode) newCameraForm.validateCode = parsed.verifyCode;
 }, { failedText: t('claim.scanFailed') });
 watch(() => [isAddCameraOpen.value, newCameraForm.platform], ([open, platform]) => {
-  if (!open || platform !== 'camos') stopScan();
+  if (!open || !['camos', 'camosServer'].includes(platform)) stopScan();
 });
 
 const provisioningRows = computed(() => {

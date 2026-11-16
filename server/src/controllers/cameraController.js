@@ -504,6 +504,16 @@ async function getLive(req, res) {
         res.locals.demoRawSerial = true;
         res.json({ success: true, ...session });
     } catch (err) {
+        // A CamOS server answered with an error of its own (services/camosServerClient.js): its meaning, in our words
+        if (err.camos) {
+            const by = {
+                LIVE_NOT_CONFIGURED: [503, 'Live view is not set up on the CamOS server yet.'],
+                DEVICE_OFFLINE: [409, 'The camera is offline or asleep: try again when it is online.'],
+                FORBIDDEN: [403, 'Camera not found or permission denied.']
+            };
+            const [status, message] = by[err.code] || [502, 'The CamOS server is not reachable. Try again later.'];
+            return res.status(status).json({ success: false, code: err.code, message });
+        }
         if (err.code === 'LIVE_NOT_CONFIGURED') return res.status(503).json({ success: false, code: err.code, message: err.message });
         sendServerError(res, err, { context: 'Live session' });
     }

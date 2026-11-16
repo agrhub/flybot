@@ -61,7 +61,7 @@ const status = ref('all');
 const type = ref('all');
 const broken = reactive({});
 
-const platformOf = (cam) => (cam?.platform === 'camos' || cam?.platform === 'kinesis' ? 'camos' : 'ezviz');
+const platformOf = (cam) => (['camos', 'camosServer', 'kinesis'].includes(cam?.platform) ? 'camos' : 'ezviz');
 const isCamos = (cam) => platformOf(cam) === 'camos';
 const thumbOf = (cam) => {
   if (broken[cam.deviceSerial]) return '';

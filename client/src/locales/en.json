@@ -313,13 +313,15 @@
     "platform": {
       "ezviz": "EZVIZ",
       "camos": "CamOS",
+      "camosServer": "CamOS server",
       "kinesis": "KVS",
       "simulated": "Simulated"
     },
     "pendingNote": "Camera added. Power it on with Wi-Fi set up: it joins your account by itself within a minute.",
     "claimedNote": "Camera claimed: it is now in your account.",
     "platformHint": {
-      "camos": "A CamOS trap camera (ESP32): scan the QR on its label, or type the serial and the 6-character verify code from the label or its setup page. A camera that set itself up joins your account at once; a camera set up by hand gets a provisioning token for its setup portal."
+      "camos": "A CamOS trap camera (ESP32): scan the QR on its label, or type the serial and the 6-character verify code from the label or its setup page. A camera that set itself up joins your account at once; a camera set up by hand gets a provisioning token for its setup portal.",
+      "camosServer": "A camera managed by a CamOS server: type the serial and the verify code from its label, or scan its QR. The CamOS server checks them and hands the camera to FlyBot."
     },
     "power": {
       "auto": "Auto power",
@@ -563,7 +565,10 @@
       "simulated": "Simulated"
     },
     "batteryCritical": "Battery critical: wakes every {hours} h",
-    "batteryCriticalHint": "Last report {time}: {voltage} V ({percent} %), not charging. The camera takes no photos until it charges."
+    "batteryCriticalHint": "Last report {time}: {voltage} V ({percent} %), not charging. The camera takes no photos until it charges.",
+    "camosServer": {
+      "liveNotConfigured": "Live view is not set up on the CamOS server yet."
+    }
   },
   "analytics": {
     "title": "AI Analytics & Detection History",

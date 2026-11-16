@@ -667,7 +667,8 @@
     "camos_server_no_room": "Máy chủ CamOS không còn chỗ cho camera này.",
     "camos_server_not_added": "Máy chủ CamOS không thêm được camera này.",
     "camos_server_other_kind": "Số sê-ri này đã đăng ký là loại camera khác.",
-    "camos_server_webhook_not_set_up": "Webhook CamOS chưa được cài đặt."
+    "camos_server_webhook_not_set_up": "Webhook CamOS chưa được cài đặt.",
+    "camos_server_live_not_set_up": "Máy chủ CamOS chưa cài đặt xem trực tiếp."
   },
   "reportPdf": {
     "range": "Khoảng thời gian: {from} - {to} ({days} ngày)",

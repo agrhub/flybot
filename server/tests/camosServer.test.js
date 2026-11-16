@@ -181,3 +181,24 @@ test('the capture job polls cameras of a CamOS server too', async () => {
     assert.equal(result.cameras, 1);
     assert.ok(state.calls.some((c) => c.path === '/openapi/v1/devices/AIC9/capture'));
 });
+
+test('GET /api/cameras/:serial/live hands a viewer the HLS address of a CamOS server camera, and maps CamOS errors', async () => {
+    const { request, json, createUser, createCamera } = require('./dbHelpers');
+    const owner = await createUser({ email: 'live-owner@example.test', plan: 'pro' });
+    await createCamera(owner, { deviceSerial: 'AIC5', platform: 'camosServer', status: 1 });
+    const live = await request('/api/cameras/AIC5/live', { as: owner }).then(json);
+    assert.equal(live.status, 200, JSON.stringify(live.body));
+    assert.equal(live.body.platform, 'camosServer');
+    assert.equal(live.body.hls.url, 'https://ams.example/CamOS/streams/s.m3u8');
+    assert.equal(live.body.playToken, 'pt_abc');
+    // A stranger gets nothing, and never reaches CamOS
+    const stranger = await createUser({ email: 'live-stranger@example.test' });
+    const before = state.calls.length;
+    assert.equal((await request('/api/cameras/AIC5/live', { as: stranger }).then(json)).status, 404);
+    assert.equal(state.calls.length, before);
+    // CamOS refusing the serial (another tenant's): 403 with our message, not a server error
+    await createCamera(owner, { deviceSerial: 'OTHER', platform: 'camosServer', status: 1 });
+    const refused = await request('/api/cameras/OTHER/live', { as: owner }).then(json);
+    assert.equal(refused.status, 403);
+    assert.equal(refused.body.code, 'FORBIDDEN');
+});
