@@ -14,7 +14,7 @@ const SECRET = 'whsec_test';
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 9), Buffer.from([0xff, 0xd9])]);
 
 /** A stand-in for the CamOS Open API: activation, a device read, and the photos behind image URLs. */
-const camos = { activate: null, activateCalls: [], deactivated: [], imageHits: 0, imageFails: false, online: true };
+const camos = { events: [], eventCalls: [], activate: null, activateCalls: [], deactivated: [], imageHits: 0, imageFails: false, online: true };
 let server;
 const reply = (res, status, body) => {
     res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -41,6 +41,12 @@ before(async () => {
                 if (camos.activate) return reply(res, camos.activate.status, { error: camos.activate.error });
                 return reply(res, 200, { data: { serial: body.serial, status: 'activated', online: false } });
             }
+            if (url.pathname === '/openapi/v1/events') {
+                camos.eventCalls.push(Object.fromEntries(url.searchParams));
+                const after = Number(url.searchParams.get('cursor') || 0);
+                const items = camos.events.slice(after, after + 2);
+                return reply(res, 200, { data: { items, next: after + 2 < camos.events.length ? String(after + 2) : null } });
+            }
             const dev = url.pathname.match(/^\/openapi\/v1\/devices\/([^/]+)(\/deactivate)?$/);
             if (dev && dev[2]) { camos.deactivated.push(dev[1]); return reply(res, 200, { data: { status: 'in_stock' } }); }
             if (dev) return reply(res, 200, { data: { serial: dev[1], online: camos.online } });
@@ -60,7 +66,7 @@ after(async () => {
 beforeEach(async () => {
     await clearDb();
     client.reset();
-    Object.assign(camos, { activate: null, activateCalls: [], deactivated: [], imageHits: 0, imageFails: false, online: true });
+    Object.assign(camos, { events: [], eventCalls: [], activate: null, activateCalls: [], deactivated: [], imageHits: 0, imageFails: false, online: true });
 });
 
 const imageUrl = (name = 'a.jpg') => `http://127.0.0.1:${server.address().port}/img/${name}`;
@@ -139,8 +145,8 @@ test('an image that cannot be fetched is answered 500 so CamOS sends it again', 
     assert.equal((await post(delivery(photoEvent()))).body.result, 'stored');
 });
 
-test('online and offline events set the status; an old offline notice does not undo a newer sign of life', async () => {
-    const camera = await trap('AIC1', { device: { lastSeenAt: new Date() } });
+test('online and offline events set the status; an old notice does not undo a newer one', async () => {
+    const camera = await trap('AIC1');
     assert.equal((await post(delivery({ id: 'evt-on-1', event: 'device.online', ts: Date.now(), serial: 'AIC1' }))).body.result, 'applied');
     assert.equal((await Camera.findById(camera._id).lean()).status, 1);
     assert.equal((await post(delivery({ id: 'evt-off-1', event: 'device.offline', ts: Date.now() - 3600 * 1000, serial: 'AIC1' }))).body.result, 'stale');
@@ -173,6 +179,71 @@ test('an event without a picture (image null, or no image key) stores nothing an
     assert.equal((await post(delivery(photoEvent({ id: 'evt-noimg-2', data: { n: 2 } })))).body.result, 'skipped');
     assert.equal(await Snapshot.countDocuments({ deviceSerial: 'AIC1' }), 0);
     assert.equal(camos.imageHits, 0);
+});
+
+test('a tamper or SD card notice warns the people who see the camera once, however often CamOS sends it', async () => {
+    const camera = await trap();
+    const tamper = { id: 'evt-tamper-1', event: 'tamper', ts: Date.now(), serial: 'AIC1', data: { reason: 'moved' } };
+    assert.equal((await post(delivery(tamper))).body.result, 'notified');
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal((await post(delivery(tamper))).body.result, 'recorded');
+    await new Promise((r) => setTimeout(r, 300));
+    const notices = await models.Notification.find({ type: 'camera_fault' }).lean();
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0].params.fault, 'tamper');
+    assert.equal(String(notices[0].userId), String(camera.userId));
+    assert.equal(notices[0].deviceSerial, 'AIC1');
+    const fresh = await Camera.findById(camera._id).lean();
+    assert.equal(fresh.device.lastEvent.type, 'tamper');
+    assert.deepEqual(fresh.device.eventIds, ['evt-tamper-1']);
+});
+
+test('a photo whose image link has expired is skipped without fetching it', async () => {
+    await trap();
+    const out = await post(delivery(photoEvent({ data: { image: { url: imageUrl(), expiresAt: Date.now() - 1000 } } })));
+    assert.equal(out.body.result, 'skipped');
+    assert.equal(camos.imageHits, 0);
+    assert.equal(await Snapshot.countDocuments({ deviceSerial: 'AIC1' }), 0);
+});
+
+test('the catch-up reads back the events GET /events lists, page by page, and applying them twice changes nothing more', async () => {
+    const camera = await trap('AIC1', { status: 1, device: { lastSeenAt: new Date(Date.now() - 3 * 3600 * 1000) } });
+    const now = Date.now();
+    camos.events = [
+        { id: 'item-photo-1', type: 'app_detection', serial: 'AIC1', ts: now - 600000, image: { url: imageUrl('p1.jpg'), expiresAt: now + 3600000 } },
+        { id: 'item-off-1', type: 'device.offline', serial: 'AIC1', ts: now - 300000 },
+        { id: 'item-tamper-1', type: 'tamper', serial: 'AIC1', ts: now - 200000 },
+        { id: 'item-x-1', type: 'device.online', serial: 'NOBODY', ts: now - 100000 }
+    ];
+    const first = await service.catchUp({ hours: 24 });
+    assert.equal(first.events, 4);
+    assert.equal(first.failed, 0);
+    assert.equal(camos.eventCalls.length, 2, 'two pages');
+
+    assert.ok(Number(camos.eventCalls[0].since) <= Date.now() - 23 * 3600 * 1000);
+    assert.match(camos.eventCalls[0].types, /app_detection/);
+    assert.equal(await Snapshot.countDocuments({ deviceSerial: 'AIC1' }), 1);
+    assert.equal((await Camera.findById(camera._id).lean()).status, 0);
+    await new Promise((r) => setTimeout(r, 300));
+    await service.catchUp({ hours: 24 });
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(await Snapshot.countDocuments({ deviceSerial: 'AIC1' }), 1, 'the photo is not stored again');
+    assert.equal(await models.Notification.countDocuments({ type: 'camera_fault' }), 1, 'the notice is not sent again');
+    // Not set up: nothing is asked
+    const saved = env.CAMOS_API_URL;
+    env.CAMOS_API_URL = '';
+    camos.eventCalls = [];
+    assert.equal((await service.catchUp()).notConfigured, true);
+    assert.equal(camos.eventCalls.length, 0);
+    env.CAMOS_API_URL = saved;
+});
+
+test('a listed event becomes the delivery envelope, with the image beside or inside data', () => {
+    const a = service.fromListItem({ id: 'e1', type: 'capture', serial: 'S', ts: 5, externalRef: 'r', image: { url: 'u' }, data: { n: 2 } });
+    assert.deepEqual(a, { id: 'e1', event: 'capture', ts: 5, serial: 'S', externalRef: 'r', data: { n: 2, image: { url: 'u' } } });
+    const b = service.fromListItem({ id: 'e2', type: 'tamper', serial: 'S', ts: 6, data: { image: { url: 'v' } } });
+    assert.equal(b.data.image.url, 'v');
+    assert.equal(service.fromListItem({ id: 'e3', type: 'device.online', serial: 'S', ts: 7 }).data.image, undefined);
 });
 
 test('the event id becomes a capture id the device pipeline accepts, or nothing', () => {

@@ -1577,7 +1577,15 @@
       "battery_critical": {
         "title": "Pin cạn",
         "desc": "{camera}: {voltage} V ({percent} %), không sạc. Camera ngừng chụp và cứ {hours} giờ thức dậy kiểm tra pin."
+      },
+      "camera_fault": {
+        "title": "Camera gặp sự cố",
+        "desc": "{camera}: {faultText}."
       }
+    },
+    "faults": {
+      "tamper": "camera bị xê dịch hoặc bị can thiệp",
+      "sd_error": "thẻ nhớ của camera bị lỗi"
     }
   },
   "roles": {
@@ -1775,7 +1783,8 @@
         "weatherAlerts": "Cảnh báo thời tiết",
         "orgDigests": "Hộ cần thăm vườn",
         "billing": "Nhắc gia hạn gói",
-        "firmware": "Cập nhật firmware"
+        "firmware": "Cập nhật firmware",
+        "camosServer": "Đọc bù sự kiện máy chủ CamOS"
       },
       "jobSchedules": {
         "capture": "Mỗi 5 phút",
@@ -1794,7 +1803,8 @@
         "weatherAlerts": "Hằng ngày lúc 17:00",
         "orgDigests": "Thứ Hai, 7:00",
         "billing": "Hằng ngày, 8:15",
-        "firmware": "5 phút một lần"
+        "firmware": "5 phút một lần",
+        "camosServer": "Mỗi giờ"
       },
       "results": {
         "cameras": "{n} camera",

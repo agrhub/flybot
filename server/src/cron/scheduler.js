@@ -66,6 +66,8 @@ const firmwareJob = exclusive('Firmware updates', () => require('../services/fir
 // Reports guests made in sessions that have ended (services/guestAccess.js)
 const guestReportJob = exclusive('Guest report cleanup', async () => ({ removed: await require('../services/guestAccess').cleanupGuestReports() }));
 const billingJob = exclusive('Billing reminders', () => require('../services/billingService').runDaily(), 'billing');
+// Events the CamOS server sent while FlyBot did not listen (services/camosServerService.js); a no-op until it is set up
+const camosServerJob = exclusive('CamOS server catch-up', () => require('../services/camosServerService').catchUp(), 'camosServer');
 const ezvizPolicyJob = exclusive('EZVIZ sub-account policies', async () => ({ changed: await resyncEzvizPolicies() }), 'ezvizPolicies');
 
 /**
@@ -134,6 +136,11 @@ function startCronJobs() {
     }, { timezone: TIMEZONE });
 
     // Reviewed photos to Roboflow (no-op unless configured and turned on)
+    // CamOS server events missed by the webhook: every hour, at minute 40
+    cron.schedule('40 * * * *', () => {
+        camosServerJob();
+    });
+
     cron.schedule('*/15 * * * *', () => {
         trainingSyncJob();
     });

@@ -220,6 +220,8 @@ const config = {
     CAMOS_APP_ID: (process.env.CAMOS_APP_ID || '').trim(),
     CAMOS_SECRET_KEY: (process.env.CAMOS_SECRET_KEY || '').trim(),
     CAMOS_WEBHOOK_SECRET: (process.env.CAMOS_WEBHOOK_SECRET || '').trim(),
+    // The hourly catch-up reads the CamOS server's events of this many hours back (it keeps 30 days)
+    CAMOS_CATCHUP_HOURS: Math.min(Math.max(parseInt(process.env.CAMOS_CATCHUP_HOURS || '48', 10) || 48, 1), 720),
     CAMOS_WEBHOOK_TOLERANCE: Math.min(Math.max(parseInt(process.env.CAMOS_WEBHOOK_TOLERANCE || '300', 10) || 300, 30), 3600),
     // Test servers use a private CA or a self-signed certificate: "false" skips the certificate check (never in production)
     CAMOS_TLS_VERIFY: process.env.CAMOS_TLS_VERIFY !== 'false',

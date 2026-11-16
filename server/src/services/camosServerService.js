@@ -26,6 +26,7 @@ const OWN_CAPTURE_WINDOW_BEFORE_MS = 30 * 1000;
 const OWN_CAPTURE_WINDOW_AFTER_MS = 120 * 1000;
 // An event older than this is a backlog the camera sent when it came back
 const LATE_MS = 60 * 1000;
+const FAULTS = ['tamper', 'sd_error'];
 const EVENTS = ['capture', 'app_detection', 'device.online', 'device.offline', 'device.activated', 'device.deactivated',
     'device.settings_applied', 'location_changed', 'ota_result', 'tamper', 'sd_error', 'record.ready'];
 
@@ -53,11 +54,22 @@ const captureIdOf = (id) => {
     return clean.length >= 6 ? clean : undefined;
 };
 
+/** True the first time an event id is seen for this camera (the last 50 ids are kept). */
+async function claimEvent(camera, id) {
+    const key = String(id || '').slice(0, 80);
+    if (!key) return true;
+    const res = await Camera.updateOne({ _id: camera._id, 'device.eventIds': { $ne: key } }, { $push: { 'device.eventIds': { $each: [key], $slice: -50 } } });
+    return res.modifiedCount === 1;
+}
+
 /** Store the photo of a `capture` or `app_detection` event through the same pipeline as every device photo. */
 async function storePhoto(camera, evt, now) {
     const url = evt.data?.image?.url;
     if (!url) return { stored: false, reason: 'no_image' };
     const at = dateOf(evt.ts) || now;
+    // CamOS image links last an hour: an older one cannot be fetched any more
+    const expires = dateOf(evt.data?.image?.expiresAt);
+    if (expires && expires < now) return { stored: false, reason: 'expired' };
     if (evt.event === 'capture' && now.getTime() - at.getTime() < OWN_CAPTURE_WINDOW_AFTER_MS) {
         const near = await Snapshot.exists({
             deviceSerial: camera.deviceSerial,
@@ -82,7 +94,7 @@ async function storePhoto(camera, evt, now) {
 
 async function setOnline(camera, online, now, at) {
     const seen = at || now;
-    const set = { status: online ? 1 : 0, lastSync: now, ...(online ? { 'device.lastSeenAt': seen, 'device.sleeping': false } : {}) };
+    const set = { status: online ? 1 : 0, lastSync: now, 'device.statusAt': seen, ...(online ? { 'device.lastSeenAt': seen, 'device.sleeping': false } : {}) };
     // Read the old status and write the new one in one step: two events at once alert only once
     const before = await Camera.findOneAndUpdate({ _id: camera._id }, { $set: set }, { new: false, projection: { status: 1 } }).lean();
     if (before && Number(before.status) !== (online ? 1 : 0)) {
@@ -106,9 +118,9 @@ async function handleEvent(evt, { now = new Date() } = {}) {
         }
         case 'device.online':
         case 'device.offline': {
-            // A late event must not undo a newer one: only a notice newer than the last sign of life counts
-            const known = camera.device?.lastSeenAt;
-            if (at && known && at < new Date(known) && evt.event === 'device.offline') return { result: 'stale' };
+            // A late notice must not undo a newer one (a redelivery, the catch-up reading the oldest first)
+            const known = camera.device?.statusAt;
+            if (at && known && at < new Date(known)) return { result: 'stale' };
             await setOnline(camera, evt.event === 'device.online', now, at && at <= now ? at : now);
             return { result: 'applied' };
         }
@@ -132,12 +144,57 @@ async function handleEvent(evt, { now = new Date() } = {}) {
         case 'tamper':
         case 'sd_error':
         case 'record.ready':
-            // Kept as the camera's last event, shown to an admin; no alert from them yet
+            // Kept as the camera's last event; a tamper or SD card notice also warns the people who see the camera, once
             await Camera.updateOne({ _id: camera._id }, { $set: { 'device.lastEvent': { type: evt.event, at: at || now, data: smallData(evt.data) } } });
+            if (FAULTS.includes(evt.event) && await claimEvent(camera, evt.id)) {
+                require('./notificationService').notifyCameraOwners(camera.deviceSerial, 'camera_fault', (cam) => ({
+                    camera: cam.deviceName || cam.deviceSerial,
+                    fault: evt.event
+                })).catch(err => console.warn(`⚠️ Camera fault notice ${camera.deviceSerial}: ${err.message}`));
+                return { result: 'notified' };
+            }
             return { result: 'recorded' };
         default:
             return { result: 'ignored' };
     }
+}
+
+/** An item of GET /events as the webhook envelope handleEvent reads. */
+function fromListItem(item) {
+    const data = { ...(item?.data || {}) };
+    const image = item?.image !== undefined ? item.image : item?.data?.image;
+    if (image !== undefined) data.image = image;
+    return { id: item?.id, event: item?.type, ts: item?.ts, serial: item?.serial, externalRef: item?.externalRef, data };
+}
+
+const CATCHUP_TYPES = ['capture', 'app_detection', 'device.online', 'device.offline', 'device.deactivated', 'location_changed', 'tamper', 'sd_error', 'ota_result'];
+
+/**
+ * Read back what the webhook missed (FlyBot down, a longer outage than CamOS retries for): the events of the last
+ * `hours` hours through GET /events, handled like deliveries. Everything is safe to see twice: a photo has its event id
+ * as capture id, a notice is claimed once, a status change is checked against the camera's last sign of life.
+ */
+async function catchUp({ hours = env.CAMOS_CATCHUP_HOURS, now = new Date(), maxPages = 20 } = {}) {
+    if (!client.configured()) return { events: 0, applied: 0, failed: 0, notConfigured: true };
+    const since = now.getTime() - hours * 3600 * 1000;
+    const out = { events: 0, applied: 0, failed: 0 };
+    let cursor;
+    for (let page = 0; page < maxPages; page++) {
+        const res = await client.events({ since, types: CATCHUP_TYPES, limit: 500, cursor });
+        for (const item of res?.items || []) {
+            out.events++;
+            try {
+                const done = await handleEvent(fromListItem(item), { now });
+                if (['stored', 'applied', 'notified'].includes(done.result)) out.applied++;
+            } catch (err) {
+                out.failed++;
+                console.warn(`⚠️ CamOS catch-up event ${item?.id}: ${err.message}`);
+            }
+        }
+        cursor = res?.next;
+        if (!cursor) break;
+    }
+    return out;
 }
 
 /** A raw delivery: verify, parse, handle. */
@@ -158,5 +215,7 @@ module.exports = {
     verify,
     captureIdOf,
     handleEvent,
-    handleWebhook
+    handleWebhook,
+    fromListItem,
+    catchUp
 };

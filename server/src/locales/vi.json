@@ -127,6 +127,10 @@
       "battery_critical": {
         "subject": "🔋 {camera}: pin cạn, không sạc",
         "body": "Camera {camera} ({deviceSerial}) báo pin cạn ({voltage} V, {percent} %) và không được sạc. Để bảo vệ pin, camera ngừng chụp ảnh và cứ {hours} giờ thức dậy một lần để kiểm tra pin, cho tới khi được sạc lại. Hãy kiểm tra tấm pin mặt trời hoặc sạc cho camera."
+      },
+      "camera_fault": {
+        "subject": "⚠️ {camera}: {faultText}",
+        "body": "Camera {camera} ({deviceSerial}) báo: {faultText}. Hãy kiểm tra camera tại hiện trường."
       }
     },
     "cameraShared": {
@@ -207,6 +211,10 @@
       "subject": "Đánh giá chuyên gia FlyBot: {count}/{total} câu",
       "intro": "Chuyên gia đã gửi {count}/{total} câu trả lời từ trang đánh giá. Mỗi dòng một trường hợp: mã | đánh giá | ghi chú.",
       "footer": "Gửi từ trang đánh giá chuyên gia của FlyBot. Câu trả lời cũng được lưu trên máy chủ."
+    },
+    "cameraFaults": {
+      "tamper": "camera bị xê dịch hoặc bị can thiệp",
+      "sd_error": "thẻ nhớ của camera bị lỗi"
     }
   },
   "telegram": {

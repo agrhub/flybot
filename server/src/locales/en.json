@@ -127,6 +127,10 @@
       "battery_critical": {
         "subject": "🔋 {camera}: battery critical, not charging",
         "body": "Camera {camera} ({deviceSerial}) reports a critical battery ({voltage} V, {percent} %) that is not charging. To protect the cell it takes no photos and wakes every {hours} h to check it, until it charges again. Check the solar panel or charge the camera."
+      },
+      "camera_fault": {
+        "subject": "⚠️ {camera}: {faultText}",
+        "body": "Camera {camera} ({deviceSerial}) reports: {faultText}. Check the camera on site."
       }
     },
     "cameraShared": {
@@ -207,6 +211,10 @@
       "subject": "FlyBot expert review: {count}/{total} answers",
       "intro": "The advisor sent {count} of {total} answers from the expert review page. One line per case: id | verdict | note.",
       "footer": "Sent from the FlyBot expert review page. The answers are also saved on the server."
+    },
+    "cameraFaults": {
+      "tamper": "the camera was moved or tampered with",
+      "sd_error": "its SD card has a fault"
     }
   },
   "telegram": {

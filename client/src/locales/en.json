@@ -1577,7 +1577,15 @@
       "battery_critical": {
         "title": "Battery critical",
         "desc": "{camera}: {voltage} V ({percent} %), not charging. It takes no photos and wakes every {hours} h to check the cell."
+      },
+      "camera_fault": {
+        "title": "Camera problem",
+        "desc": "{camera}: {faultText}."
       }
+    },
+    "faults": {
+      "tamper": "the camera was moved or tampered with",
+      "sd_error": "its SD card has a fault"
     }
   },
   "roles": {
@@ -1775,7 +1783,8 @@
         "weatherAlerts": "Weather warnings",
         "orgDigests": "Members to visit",
         "billing": "Plan renewal reminders",
-        "firmware": "Firmware updates"
+        "firmware": "Firmware updates",
+        "camosServer": "CamOS server events catch-up"
       },
       "jobSchedules": {
         "capture": "Every 5 minutes",
@@ -1794,7 +1803,8 @@
         "weatherAlerts": "Daily at 17:00",
         "orgDigests": "Monday, 7:00",
         "billing": "Daily, 8:15",
-        "firmware": "Every 5 minutes"
+        "firmware": "Every 5 minutes",
+        "camosServer": "Every hour"
       },
       "results": {
         "cameras": "{n} camera(s)",

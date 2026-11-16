@@ -49,6 +49,8 @@ const COOLDOWN_MINUTES = {
     firmware_failed: 0,
     // A cell too low to run on: the camera repeats low_power every 6 h at most
     battery_critical: 6 * 60,
+    // A tamper or SD card notice of a CamOS server camera: one per camera every 6 hours
+    camera_fault: 6 * 60,
     camera_disabled: 0,
     camera_enabled: 0,
     // Payments: one per payment; a failed card is retried by the provider, one notice a day
@@ -85,6 +87,7 @@ const SEVERITY = {
     firmware_updated: 'info',
     firmware_failed: 'warning',
     battery_critical: 'critical',
+    camera_fault: 'warning',
     camera_disabled: 'warning',
     camera_enabled: 'info',
     payment_received: 'info',
@@ -94,7 +97,7 @@ const SEVERITY = {
 };
 
 // "Back online" is good news: in-app only
-const EMAIL_TYPES = new Set(['pest_threshold', 'camera_offline', 'ai_failure', 'card_due', 'plot_threshold', 'pest_surge', 'image_quality', 'harvest_ready', 'weather_risk', 'log_reminder', 'org_digest', 'upgrade_requested', 'upgrade_decided', 'firmware_available', 'firmware_failed', 'camera_disabled', 'battery_critical', 'payment_received', 'payment_failed', 'plan_expiring', 'plan_ended']);
+const EMAIL_TYPES = new Set(['pest_threshold', 'camera_offline', 'ai_failure', 'card_due', 'plot_threshold', 'pest_surge', 'image_quality', 'harvest_ready', 'weather_risk', 'log_reminder', 'org_digest', 'upgrade_requested', 'upgrade_decided', 'firmware_available', 'firmware_failed', 'camera_disabled', 'battery_critical', 'camera_fault', 'payment_received', 'payment_failed', 'plan_expiring', 'plan_ended']);
 // Phone/browser push: the alerts, plus something new shared with you, and a finished firmware update
 const PUSH_TYPES = new Set([...EMAIL_TYPES, 'camera_shared', 'dashboard_shared', 'farm_shared', 'org_joined', 'firmware_updated']);
 
@@ -199,8 +202,13 @@ async function deliver({ userId, type, deviceSerial = '', params = {} }) {
  * Telegram (the app translates the keys itself).
  */
 function localizeParams(language, params = {}) {
-    if (!params.issue) return params;
-    return { ...params, issueText: translate(normalizeLanguage(language), `email.imageIssues.${params.issue}`) };
+    if (!params.issue && !params.fault) return params;
+    const lang = normalizeLanguage(language);
+    return {
+        ...params,
+        ...(params.issue ? { issueText: translate(lang, `email.imageIssues.${params.issue}`) } : {}),
+        ...(params.fault ? { faultText: translate(lang, `email.cameraFaults.${params.fault}`) } : {})
+    };
 }
 
 /**

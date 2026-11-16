@@ -26,6 +26,7 @@ protocol, which FlyBot does not use.
    | `CAMOS_APP_ID`, `CAMOS_SECRET_KEY` | The tenant's keys. The access token (7 days) is fetched and renewed by the server and never sent to a browser |
    | `CAMOS_WEBHOOK_SECRET` | The secret of the webhook below |
    | `CAMOS_WEBHOOK_TOLERANCE` | Seconds a webhook's timestamp may differ from the server's clock (default 300) |
+   | `CAMOS_CATCHUP_HOURS` | How far back the hourly catch-up reads the CamOS events (default 48, at most 720) |
    | `CAMOS_TLS_VERIFY` | `false` only for a test server with a self-signed certificate |
 
 3. Register a webhook at CamOS (Open API `POST /webhooks`) with the public HTTPS address
@@ -66,10 +67,22 @@ itself a moment ago is skipped.
 CamOS answers `GET /devices/{serial}` with only serial, model, name, status, online, lastSeenAt, fw, `net.ip` and
 `externalRef` for now (not the `apps`, `gps`, `sd` and `capabilities` of its document): FlyBot reads `online` and nothing else.
 
+## Missed webhooks
+
+CamOS retries a webhook for 24 hours. For a longer outage, or a FlyBot that was down, a job (every hour, at minute 40;
+"CamOS server events catch-up" in the admin pipeline monitor) reads `GET /events?since=` for the last
+`CAMOS_CATCHUP_HOURS` hours, page by page, and handles each item like a delivery. It is safe to see an event twice: a photo
+has its event id as capture id, a notice is claimed once per event id (the last 50 ids are kept on the camera), and a status
+notice older than the camera's last one is skipped. A photo is fetched only while its image link is valid, so a photo
+missed for longer than that hour is not recovered; statuses, locations and notices are.
+
+## Notices
+
+`tamper` and `sd_error` events warn everyone who sees the camera (in the app, by email, Telegram and push, at most every 6
+hours per camera) with the type `camera_fault`. `ota_result`, `device.settings_applied` and `record.ready` are kept as the
+camera's last event only: FlyBot does not manage the firmware of these cameras.
+
 ## Not done yet
 
-- Reading missed events back with `GET /events?since=` after a longer outage (CamOS keeps them 30 days and retries a
-  webhook for 24 hours).
-- Alerts from `tamper`, `sd_error` and `ota_result`: they are kept as the camera's last event only.
-- The web client: an option to add a CamOS server camera and a player for the WebRTC and HLS live view.
+- A player for the WebRTC live view (the web app uses HLS).
 - Camera settings (video, detections) and firmware updates through the Open API.
