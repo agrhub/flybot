@@ -249,7 +249,7 @@
     "aws_marked_for_review": "Đã đánh dấu cần kiểm tra trong lịch sử ảnh.",
     "aws_nothing_to_send": "Không có gì để gửi.",
     "aws_sent": "Đã gửi.",
-    "aws_platform_must_be": "platform phải là 'ezviz' hoặc 'camos'.",
+    "aws_platform_must_be": "platform phải là 'ezviz', 'camos' hoặc 'camosServer'.",
     "aws_serial_registered_as_ezviz": "Số sê-ri này đã đăng ký là camera EZVIZ.",
     "aws_only_camos_provisioned": "Chỉ camera CamOS mới cấp phát theo cách này.",
     "aws_only_camos_live_request": "Chỉ camera CamOS mới nhận yêu cầu xem trực tiếp.",
@@ -658,7 +658,16 @@
     "firmware_bad_channel": "Kênh phải là alpha, beta hoặc ổn định (stable).",
     "fleet_channel_serials": "Hãy chọn tối đa 1000 camera.",
     "expert_review_not_found": "Không tìm thấy bảng đánh giá.",
-    "expert_review_bad_answers": "Câu trả lời không hợp lệ."
+    "expert_review_bad_answers": "Câu trả lời không hợp lệ.",
+    "camos_server_not_set_up": "Máy chủ CamOS chưa được cài đặt trên FlyBot này.",
+    "camos_server_unreachable": "Không kết nối được máy chủ CamOS. Hãy thử lại sau.",
+    "camos_server_unknown_serial": "Máy chủ CamOS không biết số sê-ri này.",
+    "camos_server_wrong_code": "Máy chủ CamOS không chấp nhận số sê-ri hoặc mã xác minh.",
+    "camos_server_other_account": "Camera này thuộc về một tài khoản CamOS khác.",
+    "camos_server_no_room": "Máy chủ CamOS không còn chỗ cho camera này.",
+    "camos_server_not_added": "Máy chủ CamOS không thêm được camera này.",
+    "camos_server_other_kind": "Số sê-ri này đã đăng ký là loại camera khác.",
+    "camos_server_webhook_not_set_up": "Webhook CamOS chưa được cài đặt."
   },
   "reportPdf": {
     "range": "Khoảng thời gian: {from} - {to} ({days} ngày)",

@@ -198,10 +198,11 @@ async function addCamera(req, res) {
             return res.status(400).json({ success: false, message: "Invalid serial number or verification code." });
         }
         const platform = req.body.platform === undefined ? 'ezviz' : req.body.platform;
-        if (!['ezviz', 'camos'].includes(platform)) {
-            return res.status(400).json({ success: false, message: "platform must be 'ezviz' or 'camos'." });
+        if (!['ezviz', 'camos', 'camosServer'].includes(platform)) {
+            return res.status(400).json({ success: false, message: "platform must be 'ezviz', 'camos' or 'camosServer'." });
         }
         if (platform === 'camos') return addCamosCamera(req, res, { deviceSerial, validateCode, customName, trapKind });
+        if (platform === 'camosServer') return addCamosServerCamera(req, res, { deviceSerial, validateCode, customName, trapKind });
         if (!/^[A-Za-z0-9]{3,32}$/.test(deviceSerial)) {
             return res.status(400).json({ success: false, message: "Invalid serial number or verification code." });
         }
@@ -367,6 +368,80 @@ async function addCamosCamera(req, res, { deviceSerial, validateCode, customName
         camera: toClientCamera(fresh, req.user),
         provisioning: provisioningView(fresh, provisioning)
     });
+}
+
+/** The answer for a CamOS server error while adding a camera (services/camosServerClient.js error codes). */
+function camosServerAddFailure(err) {
+    const byCode = {
+        NOT_CONFIGURED: [503, 'The CamOS server is not set up on this FlyBot.'],
+        NETWORK: [502, 'The CamOS server is not reachable. Try again later.'],
+        NOT_FOUND: [404, 'The CamOS server does not know this serial.'],
+        VERIFY_CODE_INVALID: [400, 'The CamOS server did not accept the serial or the verification code.'],
+        TOO_MANY_ATTEMPTS: [429, 'Too many wrong codes for this serial. Try again later.'],
+        ALREADY_ACTIVATED: [409, 'This camera belongs to another CamOS account.'],
+        RESERVED: [409, 'This camera belongs to another CamOS account.'],
+        QUOTA_EXCEEDED: [403, 'The CamOS server has no room left for this camera.']
+    };
+    const [status, message] = byCode[err.code] || [502, 'The CamOS server could not add this camera.'];
+    return { status, body: { success: false, code: err.code === 'NOT_CONFIGURED' ? 'CAMOS_SERVER_NOT_CONFIGURED' : err.code, message, ...(err.retryAfter ? { retryAfter: err.retryAfter } : {}) } };
+}
+
+/**
+ * A camera of a CamOS server (platforms/camosServer.js): the label's serial and verification code go to the CamOS server
+ * (Open API POST /devices/activate), which checks them and takes the camera into FlyBot's tenant; FlyBot's camera id
+ * is sent as its externalRef. The code is not kept: CamOS owns it.
+ */
+async function addCamosServerCamera(req, res, { deviceSerial, validateCode, customName, trapKind }) {
+    const userId = req.user.id;
+    const serial = String(deviceSerial).trim();
+    const camosServer = require('../services/camosServerClient');
+    if (!camosServer.configured()) {
+        const out = camosServerAddFailure({ code: 'NOT_CONFIGURED' });
+        return res.status(out.status).json(out.body);
+    }
+    const existing = await Camera.findOne({ deviceSerial: serial });
+    if (existing && String(existing.userId) !== String(userId)) {
+        return res.status(409).json({ success: false, code: 'CAMERA_TAKEN', message: "This camera is already registered to another account. Ask its owner to share it with you." });
+    }
+    if (existing) {
+        if (existing.platform !== 'camosServer') return res.status(409).json({ success: false, message: "This serial is registered as another kind of camera." });
+        if (customName) existing.deviceName = customName.trim();
+        await existing.save();
+        return res.json({ success: true, message: "Device information updated successfully.", camera: toClientCamera(existing, req.user) });
+    }
+    const { defaultAlertThreshold } = await require('../services/settingsService').getSettings();
+    const camera = new Camera({
+        userId,
+        deviceSerial: serial,
+        platform: 'camosServer',
+        deviceName: (customName || `Trap ${serial}`).trim(),
+        status: 0,
+        alertThreshold: defaultAlertThreshold,
+        trapKind: trapKind || DEFAULT_TRAP_KIND
+    });
+    try {
+        await camosServer.activate({ serial, verifyCode: String(validateCode).trim(), name: camera.deviceName, externalRef: String(camera._id) });
+    } catch (err) {
+        const out = camosServerAddFailure(err);
+        if (!['NOT_FOUND', 'VERIFY_CODE_INVALID', 'TOO_MANY_ATTEMPTS', 'ALREADY_ACTIVATED', 'RESERVED', 'NOT_CONFIGURED'].includes(err.code)) {
+            console.warn(`⚠️ CamOS server did not activate ${serial}: ${err.code} ${err.message}`);
+        }
+        if (out.body.retryAfter) res.setHeader('Retry-After', String(out.body.retryAfter));
+        return res.status(out.status).json(out.body);
+    }
+    try {
+        await camera.save();
+    } catch (err) {
+        // The camera is in our tenant at CamOS but not in FlyBot: give it back, then fail
+        await camosServer.deactivate(serial, { deleteCloudData: false }).catch(() => {});
+        throw err;
+    }
+    await require('../services/orgService').adoptCamera(req.user, camera)
+        .catch(err => console.warn('⚠️ Camera not added to an organization:', err.message));
+    recordAudit(req, { action: 'camera.added', target: cameraTarget(camera), details: { platform: 'camosServer' } });
+    res.json({ success: true, message: "Camera added successfully.", camera: toClientCamera(camera, req.user) });
+    // The first photo and its status, without waiting for the schedule
+    camosServer.getDevice(serial).then(d => Camera.updateOne({ _id: camera._id }, { $set: { status: d?.online ? 1 : 0, ...(d?.online ? { 'device.lastSeenAt': new Date() } : {}) } })).catch(() => {});
 }
 
 /** What the owner types into the camera's portal (or scans): token, API base, IoT endpoint, QR text. */

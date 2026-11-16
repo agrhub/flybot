@@ -249,7 +249,7 @@
     "aws_marked_for_review": "Marked for review in the photo history.",
     "aws_nothing_to_send": "Nothing to send.",
     "aws_sent": "Sent.",
-    "aws_platform_must_be": "platform must be 'ezviz' or 'camos'.",
+    "aws_platform_must_be": "platform must be 'ezviz', 'camos' or 'camosServer'.",
     "aws_serial_registered_as_ezviz": "This serial is registered as an EZVIZ camera.",
     "aws_only_camos_provisioned": "Only CamOS cameras are provisioned this way.",
     "aws_only_camos_live_request": "Only CamOS cameras take a live request.",
@@ -658,7 +658,16 @@
     "firmware_bad_channel": "channel must be alpha, beta or stable.",
     "fleet_channel_serials": "Give the serials of up to 1000 cameras.",
     "expert_review_not_found": "Review not found.",
-    "expert_review_bad_answers": "The answers are not valid."
+    "expert_review_bad_answers": "The answers are not valid.",
+    "camos_server_not_set_up": "The CamOS server is not set up on this FlyBot.",
+    "camos_server_unreachable": "The CamOS server is not reachable. Try again later.",
+    "camos_server_unknown_serial": "The CamOS server does not know this serial.",
+    "camos_server_wrong_code": "The CamOS server did not accept the serial or the verification code.",
+    "camos_server_other_account": "This camera belongs to another CamOS account.",
+    "camos_server_no_room": "The CamOS server has no room left for this camera.",
+    "camos_server_not_added": "The CamOS server could not add this camera.",
+    "camos_server_other_kind": "This serial is registered as another kind of camera.",
+    "camos_server_webhook_not_set_up": "The CamOS webhook is not set up."
   },
   "reportPdf": {
     "range": "Period: {from} - {to} ({days} days)",
