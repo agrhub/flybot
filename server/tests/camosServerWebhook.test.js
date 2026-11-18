@@ -14,7 +14,7 @@ const SECRET = 'whsec_test';
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(64, 9), Buffer.from([0xff, 0xd9])]);
 
 /** A stand-in for the CamOS Open API: activation, a device read, and the photos behind image URLs. */
-const camos = { events: [], eventCalls: [], activate: null, activateCalls: [], deactivated: [], imageHits: 0, imageFails: false, online: true };
+const camos = { beforeActivate: null, events: [], eventCalls: [], activate: null, activateCalls: [], deactivated: [], imageHits: 0, imageFails: false, online: true };
 let server;
 const reply = (res, status, body) => {
     res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -26,7 +26,7 @@ before(async () => {
     server = http.createServer((req, res) => {
         let raw = '';
         req.on('data', (c) => { raw += c; });
-        req.on('end', () => {
+        req.on('end', async () => {
             const url = new URL(req.url, 'http://x');
             const body = raw ? JSON.parse(raw) : undefined;
             if (url.pathname.startsWith('/img/')) {
@@ -38,6 +38,7 @@ before(async () => {
             if (url.pathname === '/openapi/v1/token') return reply(res, 200, { data: { accessToken: 'at_1', expiresAt: Date.now() + 86400000 } });
             if (url.pathname === '/openapi/v1/devices/activate') {
                 camos.activateCalls.push(body);
+                if (camos.beforeActivate) await camos.beforeActivate();
                 if (camos.activate) return reply(res, camos.activate.status, { error: camos.activate.error });
                 return reply(res, 200, { data: { serial: body.serial, status: 'activated', online: false } });
             }
@@ -66,7 +67,7 @@ after(async () => {
 beforeEach(async () => {
     await clearDb();
     client.reset();
-    Object.assign(camos, { events: [], eventCalls: [], activate: null, activateCalls: [], deactivated: [], imageHits: 0, imageFails: false, online: true });
+    Object.assign(camos, { beforeActivate: null, events: [], eventCalls: [], activate: null, activateCalls: [], deactivated: [], imageHits: 0, imageFails: false, online: true });
 });
 
 const imageUrl = (name = 'a.jpg') => `http://127.0.0.1:${server.address().port}/img/${name}`;
@@ -246,6 +247,28 @@ test('a listed event becomes the delivery envelope, with the image beside or ins
     assert.equal(service.fromListItem({ id: 'e3', type: 'device.online', serial: 'S', ts: 7 }).data.image, undefined);
 });
 
+test('a capture webhook that comes while FlyBot asked for a photo itself is not stored; one from before it is', async () => {
+    await trap();
+    const platform = require('../src/platforms/camosServer');
+    platform.ownCaptureStarted('AIC1');
+    const mine = await post(delivery(photoEvent({ id: 'evt-own-1', event: 'capture' })));
+    assert.equal(mine.body.result, 'skipped');
+    assert.equal(camos.imageHits, 0);
+    platform.ownCaptureEnded('AIC1');
+    assert.equal((await post(delivery(photoEvent({ id: 'evt-own-2', event: 'capture' })))).body.result, 'skipped', 'just after: still its photo');
+    const earlier = await post(delivery(photoEvent({ id: 'evt-own-3', event: 'capture', ts: Date.now() - 3600 * 1000 })));
+    assert.equal(earlier.body.result, 'stored', 'an hour earlier is another photo');
+    assert.equal(platform.isOwnCapture('AIC1', Date.now(), Date.now() + 10 * 60 * 1000), false, 'forgotten after the grace time');
+});
+
+test('a photo already stored for that event id is not fetched again', async () => {
+    await trap();
+    await post(delivery(photoEvent()));
+    const hits = camos.imageHits;
+    assert.equal((await post(delivery(photoEvent()))).body.result, 'skipped');
+    assert.equal(camos.imageHits, hits);
+});
+
 test('the event id becomes a capture id the device pipeline accepts, or nothing', () => {
     assert.equal(service.captureIdOf('01JA2Z8Q4M7Y3V6N8K2D5F1H9C'), '01JA2Z8Q4M7Y3V6N8K2D5F1H9C');
     assert.equal(service.captureIdOf('ab'), undefined);
@@ -295,6 +318,17 @@ test('CamOS refusals are answered with their meaning and leave no camera behind'
     assert.equal(off.status, 503);
     assert.equal(off.body.code, 'CAMOS_SERVER_NOT_CONFIGURED');
     env.CAMOS_API_URL = saved;
+});
+
+test('when another account wins a simultaneous add, the camera is not given back at CamOS', async () => {
+    const user = await createUser({ email: 'racer@example.test', plan: 'pro' });
+    const winner = await createUser({ email: 'winner@example.test', plan: 'pro' });
+    camos.beforeActivate = async () => { await createCamera(winner, { deviceSerial: 'AIC8', platform: 'camosServer' }); };
+    const res = await add(user, { deviceSerial: 'AIC8', validateCode: 'K7P4QX' });
+    assert.equal(res.status, 409, JSON.stringify(res.body));
+    assert.equal(res.body.code, 'CAMERA_TAKEN');
+    assert.deepEqual(camos.deactivated, []);
+    assert.equal(await Camera.countDocuments({ deviceSerial: 'AIC8' }), 1);
 });
 
 test('a serial that belongs to another account is not activated again', async () => {

@@ -202,7 +202,8 @@ async function addCamera(req, res) {
             return res.status(400).json({ success: false, message: "platform must be 'ezviz', 'camos' or 'camosServer'." });
         }
         if (platform === 'camos') return addCamosCamera(req, res, { deviceSerial, validateCode, customName, trapKind });
-        if (platform === 'camosServer') return addCamosServerCamera(req, res, { deviceSerial, validateCode, customName, trapKind });
+        // Awaited, so a failure reaches the catch below (a duplicate key answers 409, anything else 500)
+        if (platform === 'camosServer') return await addCamosServerCamera(req, res, { deviceSerial, validateCode, customName, trapKind });
         if (!/^[A-Za-z0-9]{3,32}$/.test(deviceSerial)) {
             return res.status(400).json({ success: false, message: "Invalid serial number or verification code." });
         }
@@ -432,8 +433,9 @@ async function addCamosServerCamera(req, res, { deviceSerial, validateCode, cust
     try {
         await camera.save();
     } catch (err) {
-        // The camera is in our tenant at CamOS but not in FlyBot: give it back, then fail
-        await camosServer.deactivate(serial, { deleteCloudData: false }).catch(() => {});
+        // The camera is in our tenant at CamOS but not in FlyBot: give it back, then fail. Not when another FlyBot account
+        // holds this serial (a duplicate key from a simultaneous add): CamOS would reset that account's camera
+        if (!await Camera.exists({ deviceSerial: serial })) await camosServer.deactivate(serial, { deleteCloudData: false }).catch(() => {});
         throw err;
     }
     await require('../services/orgService').adoptCamera(req.user, camera)

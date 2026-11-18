@@ -18,6 +18,26 @@ const PLATFORM = 'camosServer';
 // A camera that said nothing for this long is shown offline, the same as the camos platform
 const OFFLINE_AFTER_MS = 2 * 60 * 60 * 1000;
 
+// Captures FlyBot asked for: CamOS may send the photo's webhook before the answer of POST /capture, so before the photo is
+// stored (services/camosServerService.js asks isOwnCapture). In memory: the Snapshot lookup there covers the other cases
+const ownCaptures = new Map();
+const OWN_CAPTURE_GRACE_MS = 2 * 60 * 1000;
+const ownCaptureStarted = (serial, now = Date.now()) => ownCaptures.set(serial, { from: now, until: null });
+const ownCaptureEnded = (serial, now = Date.now()) => {
+    const entry = ownCaptures.get(serial);
+    if (entry) entry.until = now + OWN_CAPTURE_GRACE_MS;
+};
+/** Was an event at `ts` (ms) the photo of a capture FlyBot asked for, in flight or just done? */
+function isOwnCapture(serial, ts, now = Date.now()) {
+    const entry = ownCaptures.get(serial);
+    if (!entry) return false;
+    if (entry.until !== null && entry.until < now) {
+        ownCaptures.delete(serial);
+        return false;
+    }
+    return ts >= entry.from - 5000 && (entry.until === null || ts <= entry.until);
+}
+
 function listCameras(filter = {}) {
     return Camera.find({ ...filter, platform: PLATFORM });
 }
@@ -28,15 +48,18 @@ function listCameras(filter = {}) {
  */
 async function snapshot(deviceSerial) {
     let shot;
+    ownCaptureStarted(deviceSerial);
     try {
         shot = await client.capture(deviceSerial);
     } catch (err) {
+        ownCaptureEnded(deviceSerial);
         if (['DEVICE_OFFLINE', 'DEVICE_BUSY', 'DEVICE_ERROR'].includes(err.code)) {
             console.log(`Can't get image from device ${deviceSerial}: ${err.code}`);
             return null;
         }
         throw err;
     }
+    ownCaptureEnded(deviceSerial);
     if (!shot?.imageUrl) return null;
     return { buffer: await client.downloadImage(shot.imageUrl), picUrl: shot.imageUrl };
 }
@@ -105,6 +128,9 @@ async function getStatus(deviceSerial, now = new Date()) {
 module.exports = {
     PLATFORM,
     OFFLINE_AFTER_MS,
+    ownCaptureStarted,
+    ownCaptureEnded,
+    isOwnCapture,
     listCameras,
     snapshot,
     liveSession,

@@ -70,6 +70,12 @@ async function storePhoto(camera, evt, now) {
     // CamOS image links last an hour: an older one cannot be fetched any more
     const expires = dateOf(evt.data?.image?.expiresAt);
     if (expires && expires < now) return { stored: false, reason: 'expired' };
+    if (evt.event === 'capture' && require('../platforms/camosServer').isOwnCapture(camera.deviceSerial, at.getTime(), now.getTime())) {
+        return { stored: false, reason: 'own_capture' };
+    }
+    // Seen before (a redelivery, the catch-up): not worth fetching the picture again
+    const captureId = captureIdOf(evt.id);
+    if (captureId && await Snapshot.exists({ deviceSerial: camera.deviceSerial, 'meta.captureId': captureId })) return { stored: false, reason: 'duplicate' };
     if (evt.event === 'capture' && now.getTime() - at.getTime() < OWN_CAPTURE_WINDOW_AFTER_MS) {
         const near = await Snapshot.exists({
             deviceSerial: camera.deviceSerial,
@@ -84,7 +90,7 @@ async function storePhoto(camera, evt, now) {
         serial: camera.deviceSerial,
         capturedAt: at.toISOString(),
         trigger: evt.event === 'capture' ? 'rpc' : 'schedule',
-        captureId: captureIdOf(evt.id),
+        captureId,
         ...(late ? { queued: true } : {})
     };
     const result = await require('./deviceService').storeDeviceSnapshot(camera, { image, imageType: 'image/jpeg', meta: JSON.stringify(meta) }, now);

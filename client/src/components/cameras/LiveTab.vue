@@ -936,7 +936,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  if (props.camera?.deviceSerial) {
+  if (props.camera?.deviceSerial && !isCamosServer.value) {
     api.disableStream(props.camera.deviceSerial, currentStreamId.value).catch(() => {})
   }
   resetPlayer()
