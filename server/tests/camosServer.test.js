@@ -130,8 +130,13 @@ test('snapshot downloads the photo CamOS made; an offline or failing camera give
     state.offline = false;
     state.deviceError = true;
     assert.equal(await camosServer.snapshot('AIC1'), null);
-    // Not the camera's fault: the caller hears about it
-    await assert.rejects(camosServer.snapshot('OTHER'), (err) => err.code === 'FORBIDDEN');
+    // A camera CamOS no longer gives us is not an error either; a network failure still is
+    assert.equal(await camosServer.snapshot('OTHER'), null);
+    const url = env.CAMOS_API_URL;
+    env.CAMOS_API_URL = 'http://127.0.0.1:1/openapi/v1';
+    client.reset();
+    await assert.rejects(camosServer.snapshot('AIC1'), (err) => err.code === 'NETWORK');
+    env.CAMOS_API_URL = url;
 });
 
 test('liveSession hands the browser the play token and the stream addresses, not the API token', async () => {

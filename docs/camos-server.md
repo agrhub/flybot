@@ -27,7 +27,7 @@ protocol, which FlyBot does not use.
    | `CAMOS_WEBHOOK_SECRET` | The secret of the webhook below |
    | `CAMOS_WEBHOOK_TOLERANCE` | Seconds a webhook's timestamp may differ from the server's clock (default 300) |
    | `CAMOS_CATCHUP_HOURS` | How far back the hourly catch-up reads the CamOS events (default 48, at most 720) |
-   | `CAMOS_TLS_VERIFY` | `false` only for a test server with a self-signed certificate |
+   | `CAMOS_TLS_VERIFY` | `false` only for a test server with a self-signed certificate; ignored when `NODE_ENV=production` |
 
 3. Register a webhook at CamOS (Open API `POST /webhooks`) with the public HTTPS address
    `https://<FlyBot host>/api/camos-server/webhook` and the events `capture`, `app_detection`, `device.online`,

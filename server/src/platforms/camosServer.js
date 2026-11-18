@@ -53,7 +53,9 @@ async function snapshot(deviceSerial) {
         shot = await client.capture(deviceSerial);
     } catch (err) {
         ownCaptureEnded(deviceSerial);
-        if (['DEVICE_OFFLINE', 'DEVICE_BUSY', 'DEVICE_ERROR'].includes(err.code)) {
+        // Offline, busy or failing is the camera's state; FORBIDDEN or NOT_FOUND is a camera CamOS no longer gives us (handed
+        // to another tenant, reset): a log line each tick, not an error
+        if (['DEVICE_OFFLINE', 'DEVICE_BUSY', 'DEVICE_ERROR', 'FORBIDDEN', 'NOT_FOUND'].includes(err.code)) {
             console.log(`Can't get image from device ${deviceSerial}: ${err.code}`);
             return null;
         }
