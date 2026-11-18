@@ -208,6 +208,9 @@ let captureRunInProgress = false;
  * Capture every device whose schedule says it is due (see services/captureSchedule.js).
  * Runs on a short tick; a run is skipped if the previous one is still going.
  */
+// Cameras of a CamOS server captured at the same time (their own pool)
+const CAMOS_SERVER_CONCURRENCY = 2;
+
 async function autoCaptureDueCameras() {
     if (captureRunInProgress) return null;
     captureRunInProgress = true;
@@ -216,7 +219,7 @@ async function autoCaptureDueCameras() {
         // upload them to the device API: only EZVIZ cameras and those of a CamOS server (platforms/camosServer.js,
         // asked for a photo through its Open API) are polled here
         const cameras = await Camera.find({ $or: [{ platform: { $in: ['ezviz', 'camosServer'] } }, { platform: { $exists: false } }], 'adminDisabled.at': { $exists: false }, 'device.deactivatedAt': { $exists: false } })
-            .select('deviceSerial captureIntervalMinutes captureDaytimeOnly lastCaptureAt sentinelInterval');
+            .select('deviceSerial platform captureIntervalMinutes captureDaytimeOnly lastCaptureAt sentinelInterval');
         let due = dueSerials(cameras, new Date());
         // Each workspace plan allows so many photos per camera a day (services/entitlements.js)
         if (due.length) {
@@ -229,9 +232,16 @@ async function autoCaptureDueCameras() {
         // starts spaced out so EZVIZ is not hit in a burst
         const started = Date.now();
         let saved = 0;
-        await runPool(due, { limit: CAPTURE_CONCURRENCY, minStartGapMs: 1000 }, async (serial) => {
+        const capture = async (serial) => {
             if (await captureAndSaveSnapshot(serial)) saved++;
-        });
+        };
+        // A CamOS server camera's capture is synchronous and may wait up to 60 s for a camera on 4G: its own pool, so it
+        // never holds a place of the EZVIZ cameras
+        const slow = new Set(cameras.filter(c => c.platform === 'camosServer').map(c => c.deviceSerial));
+        await Promise.all([
+            runPool(due.filter(serial => !slow.has(serial)), { limit: CAPTURE_CONCURRENCY, minStartGapMs: 1000 }, capture),
+            runPool(due.filter(serial => slow.has(serial)), { limit: CAMOS_SERVER_CONCURRENCY, minStartGapMs: 1000 }, capture)
+        ]);
         console.log(`✅ Captured ${due.length} camera(s) in ${Math.round((Date.now() - started) / 1000)}s`);
         return { cameras: due.length, saved };
     } catch (error) {

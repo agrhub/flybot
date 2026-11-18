@@ -204,8 +204,10 @@ test('the capture job polls cameras of a CamOS server too', async () => {
     const owner = await createUser({ email: 'owner2@example.com' });
     await createCamera(owner, { deviceSerial: 'AIC9', platform: 'camosServer', captureIntervalMinutes: 30 });
     const { autoCaptureDueCameras } = require('../src/cron/captureJob');
+    // An EZVIZ camera due at the same time goes through the other pool
+    await createCamera(owner, { deviceSerial: 'EZ9', captureIntervalMinutes: 30 });
     const result = await autoCaptureDueCameras();
-    assert.equal(result.cameras, 1);
+    assert.equal(result.cameras, 2);
     assert.ok(state.calls.some((c) => c.path === '/openapi/v1/devices/AIC9/capture'));
 });
 
