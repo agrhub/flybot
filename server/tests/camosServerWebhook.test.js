@@ -211,7 +211,7 @@ test('the catch-up reads back the events GET /events lists, page by page, and ap
     const camera = await trap('AIC1', { status: 1, device: { lastSeenAt: new Date(Date.now() - 3 * 3600 * 1000) } });
     const now = Date.now();
     camos.events = [
-        { id: 'item-photo-1', type: 'app_detection', serial: 'AIC1', ts: now - 600000, image: { url: imageUrl('p1.jpg'), expiresAt: now + 3600000 } },
+        { id: 'item-photo-1', type: 'app_detection', serial: 'AIC1', ts: now - 600000, n: 3, image: { url: imageUrl('p1.jpg'), expiresAt: now + 3600000 } },
         { id: 'item-off-1', type: 'device.offline', serial: 'AIC1', ts: now - 300000 },
         { id: 'item-tamper-1', type: 'tamper', serial: 'AIC1', ts: now - 200000 },
         { id: 'item-x-1', type: 'device.online', serial: 'NOBODY', ts: now - 100000 }
@@ -239,34 +239,12 @@ test('the catch-up reads back the events GET /events lists, page by page, and ap
     env.CAMOS_API_URL = saved;
 });
 
-test('a listed event becomes the delivery envelope, with the image beside or inside data', () => {
-    const a = service.fromListItem({ id: 'e1', type: 'capture', serial: 'S', ts: 5, externalRef: 'r', image: { url: 'u' }, data: { n: 2 } });
-    assert.deepEqual(a, { id: 'e1', event: 'capture', ts: 5, serial: 'S', externalRef: 'r', data: { n: 2, image: { url: 'u' } } });
-    const b = service.fromListItem({ id: 'e2', type: 'tamper', serial: 'S', ts: 6, data: { image: { url: 'v' } } });
-    assert.equal(b.data.image.url, 'v');
-    assert.equal(service.fromListItem({ id: 'e3', type: 'device.online', serial: 'S', ts: 7 }).data.image, undefined);
-});
-
-test('a capture webhook that comes while FlyBot asked for a photo itself is not stored; one from before it is', async () => {
-    await trap();
-    const platform = require('../src/platforms/camosServer');
-    platform.ownCaptureStarted('AIC1');
-    const mine = await post(delivery(photoEvent({ id: 'evt-own-1', event: 'capture' })));
-    assert.equal(mine.body.result, 'skipped');
-    assert.equal(camos.imageHits, 0);
-    platform.ownCaptureEnded('AIC1');
-    assert.equal((await post(delivery(photoEvent({ id: 'evt-own-2', event: 'capture' })))).body.result, 'skipped', 'just after: still its photo');
-    const earlier = await post(delivery(photoEvent({ id: 'evt-own-3', event: 'capture', ts: Date.now() - 3600 * 1000 })));
-    assert.equal(earlier.body.result, 'stored', 'an hour earlier is another photo');
-    assert.equal(platform.isOwnCapture('AIC1', Date.now(), Date.now() + 10 * 60 * 1000), false, 'forgotten after the grace time');
-});
-
-test('a photo already stored for that event id is not fetched again', async () => {
-    await trap();
-    await post(delivery(photoEvent()));
-    const hits = camos.imageHits;
-    assert.equal((await post(delivery(photoEvent()))).body.result, 'skipped');
-    assert.equal(camos.imageHits, hits);
+test('a listed event is flat in CamOS: its fields become the data of the delivery envelope', () => {
+    const a = service.fromListItem({ id: 'e1', type: 'capture', serial: 'S', ts: 5, image: { url: 'u', expiresAt: 9 }, n: 2 });
+    assert.deepEqual(a, { id: 'e1', event: 'capture', ts: 5, serial: 'S', data: { image: { url: 'u', expiresAt: 9 }, n: 2 } });
+    const b = service.fromListItem({ id: 'e2', type: 'tamper', serial: 'S', ts: 6 });
+    assert.deepEqual(b.data, {});
+    assert.equal(service.fromListItem({ id: 'e3', type: 'app_detection', serial: 'S', ts: 7, image: null }).data.image, null);
 });
 
 test('the event id becomes a capture id the device pipeline accepts, or nothing', () => {

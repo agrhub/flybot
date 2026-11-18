@@ -165,12 +165,14 @@ async function handleEvent(evt, { now = new Date() } = {}) {
     }
 }
 
-/** An item of GET /events as the webhook envelope handleEvent reads. */
+/**
+ * An item of GET /events as the webhook envelope handleEvent reads. The list is flat: {id, serial, type, ts} and the event's
+ * own fields at the top level (image {url, expiresAt, w, h} or null, clip, detectionId, n, ...), with no `data` and no
+ * externalRef, so the camera is found by its serial.
+ */
 function fromListItem(item) {
-    const data = { ...(item?.data || {}) };
-    const image = item?.image !== undefined ? item.image : item?.data?.image;
-    if (image !== undefined) data.image = image;
-    return { id: item?.id, event: item?.type, ts: item?.ts, serial: item?.serial, externalRef: item?.externalRef, data };
+    const { id, serial, type, ts, ...data } = item || {};
+    return { id, event: type, ts, serial, data };
 }
 
 const CATCHUP_TYPES = ['capture', 'app_detection', 'device.online', 'device.offline', 'device.deactivated', 'location_changed', 'tamper', 'sd_error', 'ota_result'];

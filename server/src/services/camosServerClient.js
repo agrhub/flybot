@@ -42,6 +42,7 @@ function httpsAgent() {
 /** An axios failure as a CamOS error: the API's own error body when there is one. */
 function toError(err) {
     const res = err.response;
+    if (!res && err.code === 'ERR_FR_REDIRECTION_FAILURE') return fail(400, 'BAD_URL', 'The image link redirects to another host.');
     if (!res) return fail(0, 'NETWORK', `CamOS server not reachable: ${err.code || err.message}`);
     const body = res.data && typeof res.data === 'object' ? res.data.error : null;
     const retryAfter = Number(res.headers?.['retry-after']);
@@ -134,7 +135,18 @@ const events = ({ since, types, limit = 500, cursor } = {}) => call('get', '/eve
 async function downloadImage(url) {
     if (!/^https?:\/\//i.test(String(url || ''))) throw fail(400, 'BAD_URL', 'The image URL is not http(s).');
     try {
-        const res = await axios.get(url, { responseType: 'arraybuffer', timeout: 30000, maxContentLength: MAX_IMAGE_BYTES, httpsAgent: httpsAgent() });
+        // CamOS answers a signed link directly; a file server in front of it (a CDN) may redirect, but only on its own host
+        const host = new URL(url).host;
+        const res = await axios.get(url, {
+            responseType: 'arraybuffer',
+            timeout: 30000,
+            maxContentLength: MAX_IMAGE_BYTES,
+            httpsAgent: httpsAgent(),
+            maxRedirects: 3,
+            beforeRedirect: (options) => {
+                if (options.host !== host && `${options.hostname}:${options.port || ''}` !== host && options.hostname !== host) throw fail(400, 'BAD_URL', 'The image link redirects to another host.');
+            }
+        });
         return Buffer.from(res.data);
     } catch (err) {
         throw err.camos ? err : toError(err);

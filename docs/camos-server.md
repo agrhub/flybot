@@ -73,8 +73,21 @@ CamOS retries a webhook for 24 hours. For a longer outage, or a FlyBot that was 
 "CamOS server events catch-up" in the admin pipeline monitor) reads `GET /events?since=` for the last
 `CAMOS_CATCHUP_HOURS` hours, page by page, and handles each item like a delivery. It is safe to see an event twice: a photo
 has its event id as capture id, a notice is claimed once per event id (the last 50 ids are kept on the camera), and a status
-notice older than the camera's last one is skipped. A photo is fetched only while its image link is valid, so a photo
-missed for longer than that hour is not recovered; statuses, locations and notices are.
+notice older than the camera's last one is skipped. The list is flat (`{id, serial, type, ts}` and the event's own fields,
+including `image`, at the top level; no `data`, no `externalRef`), so the camera is found by its serial. CamOS signs an image
+link fresh at every read, valid for an hour, so the catch-up can fetch the photos of the last 48 hours; a link that has
+expired is skipped.
+
+## Images
+
+An image link is served by the CamOS Device API (`<camos.device.publicUrl>/device/v1/files/...`, the cameras' mTLS port), not by
+the AMS web port, and answers directly. FlyBot follows redirects only to the same host (a CDN in front of it is a setting of
+the CamOS admin: "device files URL"). When the CamOS server has no public URL set, `image` is `null` in events and captures
+and nothing is stored. FlyBot in the cloud can download images only when that host name is public and has a trusted
+certificate; the LAN test box has neither.
+
+A camera handed to another tenant answers `403 FORBIDDEN` (or `404` when the serial is unknown); a capture that gets either
+gives no photo and a log line.
 
 ## Notices
 

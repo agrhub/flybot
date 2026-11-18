@@ -31,6 +31,8 @@ before(async () => {
             const url = new URL(req.url, 'http://x');
             const body = raw ? JSON.parse(raw) : undefined;
             state.calls.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body, auth: req.headers.authorization });
+            if (url.pathname === '/redirect-same') { res.writeHead(302, { Location: '/img/photo.jpg' }); return res.end(); }
+            if (url.pathname === '/redirect-other') { res.writeHead(302, { Location: `http://localhost:${server.address().port}/img/photo.jpg` }); return res.end(); }
             if (url.pathname === '/img/photo.jpg') {
                 res.writeHead(200, { 'Content-Type': 'image/jpeg' });
                 return res.end(JPEG);
@@ -137,6 +139,12 @@ test('snapshot downloads the photo CamOS made; an offline or failing camera give
     client.reset();
     await assert.rejects(camosServer.snapshot('AIC1'), (err) => err.code === 'NETWORK');
     env.CAMOS_API_URL = url;
+});
+
+test('an image link may redirect on its own host, not to another one', async () => {
+    const base = env.CAMOS_API_URL.replace('/openapi/v1', '');
+    assert.ok((await client.downloadImage(`${base}/redirect-same`)).equals(JPEG));
+    await assert.rejects(client.downloadImage(`${base}/redirect-other`), /redirects to another host/);
 });
 
 test('liveSession hands the browser the play token and the stream addresses, not the API token', async () => {
