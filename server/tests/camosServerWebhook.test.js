@@ -156,6 +156,16 @@ test('online and offline events set the status; an old notice does not undo a ne
     assert.equal((await Camera.findById(camera._id).lean()).status, 0);
 });
 
+test('a deactivation marks the camera, and an activation clears it', async () => {
+    const camera = await trap();
+    await post(delivery({ id: 'evt-deact-1', event: 'device.deactivated', ts: Date.now(), serial: 'AIC1', data: { reason: 'transferred' } }));
+    const gone = await Camera.findById(camera._id).lean();
+    assert.ok(gone.device.deactivatedAt);
+    assert.equal(gone.device.lastEvent.reason, 'transferred');
+    await post(delivery({ id: 'evt-act-1', event: 'device.activated', ts: Date.now(), serial: 'AIC1' }));
+    assert.equal((await Camera.findById(camera._id).lean()).device.deactivatedAt, undefined);
+});
+
 test('a location, a firmware result and a tamper notice are kept on the camera; unknown serials and events are acknowledged', async () => {
     const camera = await trap();
     await post(delivery({ id: 'evt-loc-1', event: 'location_changed', ts: Date.now(), serial: 'AIC1', data: { lat: 10.25, lng: 105.97 } }));

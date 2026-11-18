@@ -186,6 +186,20 @@ test('the capture schedule is FlyBot\'s, and a status needs no call to CamOS', a
     assert.equal(await camosServer.getStatus('NOPE'), null);
 });
 
+test('a camera CamOS no longer gives us is marked, and the capture job leaves it alone', async () => {
+    const owner = await createUser({ email: 'gone@example.test' });
+    await createCamera(owner, { deviceSerial: 'OTHER', platform: 'camosServer', captureIntervalMinutes: 30, status: 1 });
+    assert.equal(await camosServer.snapshot('OTHER'), null);
+    const marked = await Camera.findOne({ deviceSerial: 'OTHER' }).lean();
+    assert.ok(marked.device.deactivatedAt);
+    assert.equal(marked.status, 0);
+    const { autoCaptureDueCameras } = require('../src/cron/captureJob');
+    const before = state.calls.length;
+    const result = await autoCaptureDueCameras();
+    assert.equal(result.cameras, 0);
+    assert.equal(state.calls.length, before);
+});
+
 test('the capture job polls cameras of a CamOS server too', async () => {
     const owner = await createUser({ email: 'owner2@example.com' });
     await createCamera(owner, { deviceSerial: 'AIC9', platform: 'camosServer', captureIntervalMinutes: 30 });

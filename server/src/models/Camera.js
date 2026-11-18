@@ -101,6 +101,8 @@ const deviceSchema = new mongoose.Schema({
     eventIds: { type: [String], default: undefined },
     // When the last online or offline notice of a CamOS server camera happened (its own `ts`): an older one is not applied
     statusAt: { type: Date, default: undefined },
+    // The CamOS server no longer gives us this camera (handed to another tenant, reset): FlyBot stops asking it for photos
+    deactivatedAt: { type: Date, default: undefined },
     // An administrator let the camera register again in place (its NVS was erased)
     reregisterAllowedAt: { type: Date, default: undefined },
     shadow: {

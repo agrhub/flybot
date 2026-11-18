@@ -87,7 +87,9 @@ and nothing is stored. FlyBot in the cloud can download images only when that ho
 certificate; the LAN test box has neither.
 
 A camera handed to another tenant answers `403 FORBIDDEN` (or `404` when the serial is unknown); a capture that gets either
-gives no photo and a log line.
+gives no photo, and the camera is marked (`device.deactivatedAt`, status offline) so the capture job stops asking for it; a
+`device.deactivated` event marks it the same way and `device.activated` clears the mark. The camera stays in the owner's list:
+FlyBot removes nothing by itself, the owner deletes it.
 
 ## Notices
 

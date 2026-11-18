@@ -131,11 +131,12 @@ async function handleEvent(evt, { now = new Date() } = {}) {
             return { result: 'applied' };
         }
         case 'device.activated':
+            await Camera.updateOne({ _id: camera._id }, { $unset: { 'device.deactivatedAt': 1 } });
             await setOnline(camera, false, now);
             return { result: 'applied' };
         case 'device.deactivated':
             // Handed to another tenant, or reset: no longer ours to reach
-            await Camera.updateOne({ _id: camera._id }, { $set: { status: 0, lastSync: now, 'device.lastEvent': { type: 'deactivated', at: now, reason: String(evt.data?.reason || '').slice(0, 40) } } });
+            await Camera.updateOne({ _id: camera._id }, { $set: { status: 0, lastSync: now, 'device.deactivatedAt': now, 'device.lastEvent': { type: 'deactivated', at: now, reason: String(evt.data?.reason || '').slice(0, 40) } } });
             return { result: 'applied' };
         case 'location_changed': {
             const lat = num(evt.data?.lat ?? evt.data?.latitude);
