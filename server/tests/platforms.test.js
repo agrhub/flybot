@@ -587,3 +587,18 @@ test('camos: a GPS fix moves the map point unless it was pinned by hand; a 4G ce
     assert.deepEqual(await at(), [10.72, 106.72], 'back to the last GPS fix');
     assert.equal((await models.Camera.findOne({ deviceSerial: 'ESP5' }).lean()).locationPinned, false);
 });
+
+test('ezviz: the cloud\'s 512 x 288 error picture (signalling timeout 405) is not a photo', () => {
+    const jpeg = require('jpeg-js');
+    const make = (width, height, fill) => {
+        const data = Buffer.alloc(width * height * 4, 255);
+        for (let y = 0; y < fill; y++) for (let x = 0; x < width; x++) { const i = (y * width + x) * 4; data[i] = data[i + 1] = data[i + 2] = 40; }
+        return jpeg.encode({ data, width, height }, 90).data;
+    };
+    // mostly white with a little text-like black: the error picture
+    assert.equal(ezviz.isErrorPlaceholder(make(512, 288, 20)), true);
+    // the same size but a dark scene is a real photo, and so is a white-ish photo of another size
+    assert.equal(ezviz.isErrorPlaceholder(make(512, 288, 250)), false);
+    assert.equal(ezviz.isErrorPlaceholder(make(768, 432, 20)), false);
+    assert.equal(ezviz.isErrorPlaceholder(Buffer.from('not a jpeg')), false);
+});
