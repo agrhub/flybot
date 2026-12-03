@@ -139,6 +139,29 @@
         </el-table>
       </template>
 
+      <!-- Detection history: photos analyzed and the count per photo, by camera and period -->
+      <template v-else-if="widget.type === 'detectionHistory'">
+        <el-empty v-if="!data.rows?.length" :description="t('dashboards.noDetections')" :image-size="56" />
+        <el-table v-else :data="data.rows" size="small" :max-height="bodyHeight" style="width: 100%">
+          <el-table-column :label="t(`dashboards.periodUnit.${data.unit}`)" min-width="110">
+            <template #default="{ row }">{{ formatPeriod(row.from, row.to, data.unit) }}</template>
+          </el-table-column>
+          <el-table-column prop="deviceName" :label="t('dashboards.ranking.trap')" min-width="120" />
+          <el-table-column :label="t('dashboards.history.scans')" width="80" align="right">
+            <template #default="{ row }">{{ formatNumber(row.scans) }}</template>
+          </el-table-column>
+          <el-table-column :label="t('dashboards.history.avg')" width="80" align="right">
+            <template #default="{ row }">{{ formatNumber(row.avg) }}</template>
+          </el-table-column>
+          <el-table-column :label="t('dashboards.history.peak')" width="80" align="right">
+            <template #default="{ row }">{{ formatNumber(row.peak) }}</template>
+          </el-table-column>
+          <el-table-column :label="t('dashboards.history.min')" width="80" align="right">
+            <template #default="{ row }">{{ formatNumber(row.min) }}</template>
+          </el-table-column>
+        </el-table>
+      </template>
+
       <!-- Flies arriving by hour -->
       <template v-else-if="widget.type === 'activity'">
         <p v-if="peakHour !== null" class="dash-widget__meta mb-2">{{ t('insights.activityPeak', { from: peakHour, to: peakHour + 1 }) }}</p>
@@ -184,7 +207,7 @@ import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Chart from 'chart.js/auto';
 import {
-  Odometer, TrendCharts, PieChart, Histogram, Picture, VideoCamera, Warning, DataLine, TopRight, Camera, Grid, Timer, List,
+  Odometer, TrendCharts, PieChart, Histogram, Picture, VideoCamera, Warning, DataLine, TopRight, Camera, Grid, Timer, List, Document,
 } from '@element-plus/icons-vue';
 import StatCard from '@/components/common/StatCard.vue';
 import CatchBarChart from '@/components/charts/CatchBarChart.vue';
@@ -202,7 +225,7 @@ const props = defineProps({
 
 const WIDGET_ICONS = {
   kpi: Odometer, trend: TrendCharts, catchesByTrap: Histogram, species: PieChart,
-  cameraRanking: List, dailyTable: Grid, activity: Timer, latestSnapshot: Picture,
+  cameraRanking: List, dailyTable: Grid, activity: Timer, latestSnapshot: Picture, detectionHistory: Document,
 };
 const RISK_TAG = { high: 'danger', moderate: 'warning', low: 'success' };
 const ROW_HEIGHT = 80;

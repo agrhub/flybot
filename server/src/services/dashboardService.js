@@ -351,7 +351,43 @@ async function latestSnapshotData(cameras, latest, judged, imageUrl) {
     };
 }
 
-const CATCH_WIDGETS = ['kpi', 'trend', 'catchesByTrap', 'species', 'cameraRanking', 'dailyTable'];
+/**
+ * Detection history: per camera and period (day, week or month), how many photos were analyzed and the count per
+ * photo: average, highest and lowest (from the daily statistics; simulated days are left out).
+ */
+async function detectionHistoryData(cameras, ctx, granularity = 'auto') {
+    const { unit, buckets } = bucketsOf(ctx.current, granularity);
+    const serials = cameras.map(c => c.deviceSerial);
+    if (!serials.length || !ctx.current.length) return { unit, rows: [] };
+    const { DailyStat } = require('../models');
+    const stats = await DailyStat.find({ deviceSerial: { $in: serials }, simulated: { $ne: true }, day: { $gte: ctx.current[0], $lte: ctx.current.at(-1) } })
+        .select('deviceSerial day scans total peak min').lean();
+    const byCamera = new Map();
+    for (const s of stats) {
+        if (!byCamera.has(s.deviceSerial)) byCamera.set(s.deviceSerial, new Map());
+        byCamera.get(s.deviceSerial).set(s.day, s);
+    }
+    const rows = [];
+    for (const b of buckets) {
+        for (const camera of cameras) {
+            const days = byCamera.get(camera.deviceSerial);
+            let scans = 0, total = 0, peak = 0, min = null;
+            for (const day of b.days) {
+                const s = days?.get(day);
+                if (!s || !s.scans) continue;
+                scans += s.scans;
+                total += s.total || 0;
+                peak = Math.max(peak, s.peak || 0);
+                min = min === null ? (s.min || 0) : Math.min(min, s.min || 0);
+            }
+            if (!scans) continue;
+            rows.push({ from: b.from, to: b.to, deviceSerial: camera.deviceSerial, deviceName: camera.deviceName, scans, avg: round1(total / scans), peak, min: min ?? 0 });
+        }
+    }
+    return { unit, rows: rows.reverse().slice(0, 300) };
+}
+
+const CATCH_WIDGETS = ['kpi', 'trend', 'catchesByTrap', 'species', 'cameraRanking', 'dailyTable', 'detectionHistory'];
 const LATEST_WIDGETS = ['kpi', 'cameraRanking', 'latestSnapshot'];
 
 const rangeKey = (range) => `${range.preset}:${range.from}:${range.to}`;
@@ -418,6 +454,7 @@ async function computeWidgetData(dashboard, serials, { imageUrl, range: wanted =
             case 'species': data = { species: speciesTotals(catches, ctx.current) }; break;
             case 'cameraRanking': data = cameraRankingData(scopedCameras, ctx, latest, judged); break;
             case 'dailyTable': data = dailyTableData(catches, ctx, granularity); break;
+            case 'detectionHistory': data = await detectionHistoryData(scopedCameras, ctx, granularity); break;
             case 'activity': data = scoped.length ? await activityData(scoped, widgetRange) : null; break;
             case 'latestSnapshot': data = await latestSnapshotData(scopedCameras, latest, judged, imageUrl); break;
             default: data = null;

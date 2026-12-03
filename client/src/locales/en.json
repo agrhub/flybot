@@ -2253,6 +2253,7 @@
       "species": "Species",
       "cameraRanking": "Trap table",
       "latestSnapshot": "Latest snapshots",
+      "detectionHistory": "Detection history",
       "catchesByTrap": "Flies by trap",
       "dailyTable": "Flies by period",
       "activity": "Flies by hour"
@@ -2336,6 +2337,12 @@
     "activityWindow": "Hourly activity covers the last {days} days of the range.",
     "thisPeriod": "This period",
     "previousPeriod": "Previous period",
+    "history": {
+      "scans": "Photos",
+      "avg": "Average",
+      "peak": "Highest",
+      "min": "Lowest"
+    },
     "periodUnit": {
       "day": "Day",
       "week": "Week",
@@ -3139,6 +3146,25 @@
       "images": "Photos {done}/{total}"
     },
     "largeExport": "{count} photos match the filters. The file includes every photo with its detection boxes, so it can take a few minutes and be large. Continue?",
+    "exportOptions": {
+      "title": "Export detail",
+      "level": "Detail level",
+      "stat": "Count shown for each period",
+      "levels": {
+        "record": "Every record",
+        "hour": "Hourly",
+        "day": "Daily",
+        "week": "Weekly",
+        "month": "Monthly"
+      },
+      "stats": {
+        "max": "Highest",
+        "min": "Lowest",
+        "avg": "Average"
+      },
+      "hint": "One row per camera and period, with the photo that gives the value (for the average, the photo closest to it).",
+      "note": "{level}: {stat} count of {scans} photos"
+    },
     "exported": "{count} records exported.",
     "exportFailed": "Could not export the history.",
     "exportCount": "{count} records",

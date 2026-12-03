@@ -214,6 +214,11 @@ function buildReportPdf({ dashboard, data, range, language, generatedAt = new Da
                     (d.rows || []).map(r => [period(r.from, r.to, d.unit), num(r.total), num(r.ftd), r.topSpecies ? `${speciesLabel(t, r.topSpecies.label)} (${r.topSpecies.value})` : '--']),
                     { 1: { halign: 'right' }, 2: { halign: 'right' } });
                 break;
+            case 'detectionHistory':
+                table([t(`reportPdf.unit.${d.unit}`), t('reportPdf.ranking.trap'), t('reportPdf.history.scans'), t('reportPdf.history.avg'), t('reportPdf.history.peak'), t('reportPdf.history.min')],
+                    (d.rows || []).map(r => [period(r.from, r.to, d.unit), r.deviceName, num(r.scans), num(r.avg), num(r.peak), num(r.min)]),
+                    { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } });
+                break;
             case 'activity':
                 table([t('reportPdf.hour'), t('reportPdf.flies')],
                     (d.hours || []).map((h, i) => [`${h}:00 - ${h + 1}:00`, num(Math.round((d.byHour?.[i] || 0) * 10) / 10)]).filter(r => r[1] !== '0'),

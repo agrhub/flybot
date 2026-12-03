@@ -679,6 +679,12 @@
     "camos_server_live_not_set_up": "Máy chủ CamOS chưa cài đặt xem trực tiếp."
   },
   "reportPdf": {
+    "history": {
+      "scans": "Số ảnh",
+      "avg": "Trung bình",
+      "peak": "Cao nhất",
+      "min": "Thấp nhất"
+    },
     "range": "Khoảng thời gian: {from} - {to} ({days} ngày)",
     "generated": "Tạo lúc: {time}",
     "ownRange": "Khoảng riêng: {from} - {to}",
@@ -704,7 +710,8 @@
       "cameraRanking": "Bảng tổng hợp bẫy",
       "dailyTable": "Số ruồi theo kỳ",
       "activity": "Ruồi vào bẫy theo giờ",
-      "latestSnapshot": "Ảnh chụp mới nhất"
+      "latestSnapshot": "Ảnh chụp mới nhất",
+      "detectionHistory": "Lịch sử nhận dạng"
     },
     "kpi": {
       "catches": "Ruồi vào bẫy",

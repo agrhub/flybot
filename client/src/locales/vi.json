@@ -2253,6 +2253,7 @@
       "species": "Loài côn trùng",
       "cameraRanking": "Bảng tổng hợp bẫy",
       "latestSnapshot": "Ảnh chụp mới nhất",
+      "detectionHistory": "Lịch sử nhận dạng",
       "catchesByTrap": "Số ruồi theo bẫy",
       "dailyTable": "Số ruồi theo kỳ",
       "activity": "Ruồi vào bẫy theo giờ"
@@ -2336,6 +2337,12 @@
     "activityWindow": "Ruồi theo giờ chỉ tính {days} ngày cuối của khoảng thời gian.",
     "thisPeriod": "Kỳ này",
     "previousPeriod": "Kỳ trước",
+    "history": {
+      "scans": "Số ảnh",
+      "avg": "Trung bình",
+      "peak": "Cao nhất",
+      "min": "Thấp nhất"
+    },
     "periodUnit": {
       "day": "Ngày",
       "week": "Tuần",
@@ -3139,6 +3146,25 @@
       "images": "Ảnh {done}/{total}"
     },
     "largeExport": "Có {count} ảnh khớp bộ lọc. File gồm mọi ảnh kèm khung nhận diện nên có thể mất vài phút và dung lượng lớn. Tiếp tục?",
+    "exportOptions": {
+      "title": "Mức độ chi tiết khi xuất",
+      "level": "Mức chi tiết",
+      "stat": "Số đếm hiển thị cho mỗi khoảng",
+      "levels": {
+        "record": "Từng bản ghi",
+        "hour": "Theo giờ",
+        "day": "Theo ngày",
+        "week": "Theo tuần",
+        "month": "Theo tháng"
+      },
+      "stats": {
+        "max": "Cao nhất",
+        "min": "Thấp nhất",
+        "avg": "Trung bình"
+      },
+      "hint": "Mỗi camera và mỗi khoảng thời gian một dòng, kèm ảnh cho ra giá trị đó (với trung bình là ảnh gần giá trị nhất).",
+      "note": "{level}: số đếm {stat} của {scans} ảnh"
+    },
     "exported": "Đã xuất {count} bản ghi.",
     "exportFailed": "Không xuất được lịch sử.",
     "exportCount": "{count} bản ghi",

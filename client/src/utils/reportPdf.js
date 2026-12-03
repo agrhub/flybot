@@ -200,6 +200,13 @@ export async function exportReportPdf({ t, locale, report, range, widgets, data,
           { 1: { halign: 'right' }, 2: { halign: 'right' } }
         );
         break;
+      case 'detectionHistory':
+        table(
+          [t(`dashboards.periodUnit.${d.unit}`), t('dashboards.ranking.trap'), t('dashboards.history.scans'), t('dashboards.history.avg'), t('dashboards.history.peak'), t('dashboards.history.min')],
+          (d.rows || []).map(r => [formatPeriod(r.from, r.to, d.unit), r.deviceName, formatNumber(r.scans), formatNumber(r.avg), formatNumber(r.peak), formatNumber(r.min)]),
+          { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } }
+        );
+        break;
       case 'activity': {
         if (d.windowDays) write(t('dashboards.lastDays', { days: d.windowDays }));
         const rows = (d.hours || []).map((h, i) => [`${h}:00 - ${h + 1}:00`, formatNumber(Math.round((d.byHour?.[i] || 0) * 10) / 10)]);

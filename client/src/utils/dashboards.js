@@ -1,5 +1,5 @@
 // Widget types the server accepts (server/src/models/Dashboard.js)
-export const WIDGET_TYPES = ['kpi', 'trend', 'catchesByTrap', 'species', 'cameraRanking', 'dailyTable', 'activity', 'latestSnapshot'];
+export const WIDGET_TYPES = ['kpi', 'trend', 'catchesByTrap', 'species', 'cameraRanking', 'dailyTable', 'activity', 'latestSnapshot', 'detectionHistory'];
 
 // Grid widths (24-column grid) and heights (rows of 80px)
 export const WIDGET_WIDTHS = [6, 8, 12, 16, 24];
@@ -18,6 +18,7 @@ const DEFAULT_SIZE = {
   dailyTable: { w: 12, h: 5 },
   activity: { w: 12, h: 5 },
   latestSnapshot: { w: 24, h: 5 },
+  detectionHistory: { w: 24, h: 6 },
 };
 
 export const newWidgetId = () => `w${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
