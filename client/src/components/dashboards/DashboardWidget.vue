@@ -142,7 +142,12 @@
       <!-- Detection history: photos analyzed and the count per photo, by camera and period -->
       <template v-else-if="widget.type === 'detectionHistory'">
         <el-empty v-if="!data.rows?.length" :description="t('dashboards.noDetections')" :image-size="56" />
-        <el-table v-else :data="data.rows" size="small" :max-height="bodyHeight" style="width: 100%">
+        <template v-else>
+        <div class="dash-history__bar">
+          <el-input v-model="historySearch" :placeholder="t('dashboards.history.search')" clearable size="small" class="dash-history__search" />
+          <el-segmented v-model="historyKind" :options="historyKindOptions" size="small" />
+        </div>
+        <el-table :data="historyPage" size="small" :max-height="Math.max(120, bodyHeight - 84)" style="width: 100%">
           <el-table-column :label="t(`dashboards.periodUnit.${data.unit}`)" min-width="110">
             <template #default="{ row }">{{ formatPeriod(row.from, row.to, data.unit) }} <el-tag v-if="row.simulated" size="small" type="info" effect="plain" class="ml-1">{{ t('dashboards.history.simulated') }}</el-tag></template>
           </el-table-column>
@@ -166,6 +171,8 @@
             <template #default="{ row }">{{ formatNumber(row.min) }}</template>
           </el-table-column>
         </el-table>
+        <el-pagination v-model:current-page="historyPageNo" v-model:page-size="historyPageSize" :page-sizes="[10, 25, 50, 100]" :total="historyRows.length" layout="total, sizes, prev, pager, next" size="small" background class="dash-history__pager" />
+        </template>
       </template>
 
       <!-- Flies arriving by hour -->
@@ -228,6 +235,21 @@ const props = defineProps({
   // Days in the report's range (the hourly widget may cover fewer)
   rangeDays: { type: Number, default: 0 },
 });
+
+// Detection history table: search by trap, real or simulated days, paging (all rows come from the server)
+const historySearch = ref('');
+const historyKind = ref('all');
+const historyPageNo = ref(1);
+const historyPageSize = ref(25);
+const historyKindOptions = computed(() => ['all', 'real', 'simulated'].map(k => ({ value: k, label: t(`dashboards.history.kind.${k}`) })));
+const historyRows = computed(() => {
+  const q = historySearch.value.trim().toLowerCase();
+  return (props.data?.rows || []).filter(r => (!q || String(r.deviceName || '').toLowerCase().includes(q))
+    && (historyKind.value === 'all' || (historyKind.value === 'simulated' ? !!r.simulated : !r.simulated)));
+});
+const historyPage = computed(() => historyRows.value.slice((historyPageNo.value - 1) * historyPageSize.value, historyPageNo.value * historyPageSize.value));
+watch([historySearch, historyKind, historyPageSize, () => props.data], () => { historyPageNo.value = 1; });
+
 
 const WIDGET_ICONS = {
   kpi: Odometer, trend: TrendCharts, catchesByTrap: Histogram, species: PieChart,
@@ -367,6 +389,9 @@ onBeforeUnmount(destroyChart);
 </script>
 
 <style scoped>
+.dash-history__bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.dash-history__search { max-width: 220px; }
+.dash-history__pager { margin-top: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .dash-history__thumb { width: 72px; height: 44px; border-radius: 6px; display: block; }
 .dash-widget :deep(.dash-widget__body) {
   padding: 14px 16px;

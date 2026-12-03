@@ -2338,6 +2338,8 @@
     "thisPeriod": "This period",
     "previousPeriod": "Previous period",
     "history": {
+      "search": "Search trap",
+      "kind": { "all": "All", "real": "Real", "simulated": "Simulated" },
       "photo": "Photo (highest)",
       "simulated": "Simulated",
       "scans": "Photos",

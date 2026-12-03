@@ -403,7 +403,7 @@ async function detectionHistoryData(cameras, ctx, granularity = 'auto', imageUrl
             rows.push({ from: b.from, to: b.to, deviceSerial: camera.deviceSerial, deviceName: camera.deviceName, scans, avg: round1(total / scans), peak, min: min ?? 0, ...(simulated ? { simulated: real ? 'partly' : 'all' } : {}), _photo: best.get(`${camera.deviceSerial}|${bi}`) || null });
         }
     }
-    const shown = rows.reverse().slice(0, 1500).map(({ _photo, ...row }) => ({ ...row, imageUrl: _photo?.s3Key ? imageUrl(_photo.s3Key) : null }));
+    const shown = rows.reverse().map(({ _photo, ...row }) => ({ ...row, imageUrl: _photo?.s3Key ? imageUrl(_photo.s3Key) : null }));
     return { unit, rows: shown };
 }
 

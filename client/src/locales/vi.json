@@ -2338,6 +2338,8 @@
     "thisPeriod": "Kỳ này",
     "previousPeriod": "Kỳ trước",
     "history": {
+      "search": "Tìm bẫy",
+      "kind": { "all": "Tất cả", "real": "Thật", "simulated": "Mô phỏng" },
       "photo": "Ảnh (cao nhất)",
       "simulated": "Mô phỏng",
       "scans": "Số ảnh",
