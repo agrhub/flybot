@@ -82,7 +82,7 @@ async function cleanupOldData({ now = new Date(), maxPerRun = CLEANUP_MAX_PER_RU
     const cutoff = monthsAgo(retentionMonths, now);
     const rollupMonths = Math.max(retentionMonths, ROLLUP_MIN_MONTHS);
 
-    const stats = await DailyStat.deleteMany({ day: { $lt: dayKeyOf(monthsAgo(rollupMonths, now)) } });
+    const stats = await DailyStat.deleteMany({ simulated: { $ne: true }, day: { $lt: dayKeyOf(monthsAgo(rollupMonths, now)) } });
     const result = { photos: 0, files: 0, failed: 0, more: false };
     // Photos kept back in this run (failed deletes), so they are not read again
     const kept = [];
@@ -92,7 +92,7 @@ async function cleanupOldData({ now = new Date(), maxPerRun = CLEANUP_MAX_PER_RU
             result.more = true;
             break;
         }
-        const filter = { createdAt: { $lt: cutoff }, 'trainingSync.status': { $ne: 'pending' } };
+        const filter = { createdAt: { $lt: cutoff }, 'trainingSync.status': { $ne: 'pending' }, 'simulation.backfill': { $ne: true } };
         if (kept.length) filter._id = { $nin: kept };
         // Oldest first along the { createdAt } index: removed rows drop out of the next batch
         const size = Math.min(CLEANUP_BATCH, maxPerRun - result.photos);

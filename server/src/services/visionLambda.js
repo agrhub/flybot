@@ -58,14 +58,14 @@ async function photoRef(snapshot) {
 
 /** The latest analyzed photo of the camera before this one. */
 async function previousSnapshot(snapshot) {
-    return Snapshot.findOne({ deviceSerial: snapshot.deviceSerial, aiProcessed: true, createdAt: { $lt: snapshot.createdAt } })
+    return Snapshot.findOne({ deviceSerial: snapshot.deviceSerial, aiProcessed: true, 'simulation.backfill': { $ne: true }, createdAt: { $lt: snapshot.createdAt } })
         .sort({ createdAt: -1 }).select('s3Key createdAt').lean();
 }
 
 /** Counts of the camera's earlier photos (last HISTORY_DAYS days, newest first, at most HISTORY_MAX). */
 async function historyOf(snapshot) {
     const since = new Date(new Date(snapshot.createdAt).getTime() - HISTORY_DAYS * 24 * 3600 * 1000);
-    const rows = await Snapshot.find({ deviceSerial: snapshot.deviceSerial, aiProcessed: true, createdAt: { $gte: since, $lt: snapshot.createdAt } })
+    const rows = await Snapshot.find({ deviceSerial: snapshot.deviceSerial, aiProcessed: true, 'simulation.backfill': { $ne: true }, createdAt: { $gte: since, $lt: snapshot.createdAt } })
         .sort({ createdAt: -1 }).limit(HISTORY_MAX).select('createdAt pestCount').lean();
     return rows.map(r => ({ capturedAt: new Date(r.createdAt).toISOString(), count: Number.isFinite(r.pestCount) ? r.pestCount : 0 }));
 }
