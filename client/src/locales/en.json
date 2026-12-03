@@ -2338,6 +2338,7 @@
     "thisPeriod": "This period",
     "previousPeriod": "Previous period",
     "history": {
+      "remark": "{scans} photos, average {avg}, lowest {min}",
       "search": "Search trap",
       "kind": { "all": "All", "real": "Real", "simulated": "Simulated" },
       "photo": "Photo (highest)",

@@ -362,7 +362,7 @@ async function detectionHistoryData(cameras, ctx, granularity = 'auto', imageUrl
     if (!serials.length || !ctx.current.length) return { unit, rows: [] };
     const { DailyStat } = require('../models');
     const stats = await DailyStat.find({ deviceSerial: { $in: serials }, day: { $gte: ctx.current[0], $lte: ctx.current.at(-1) } })
-        .select('deviceSerial day scans total peak min simulated').lean();
+        .select('deviceSerial day scans total peak min simulated species').lean();
     const byCamera = new Map();
     for (const s of stats) {
         if (!byCamera.has(s.deviceSerial)) byCamera.set(s.deviceSerial, new Map());
@@ -374,9 +374,9 @@ async function detectionHistoryData(cameras, ctx, granularity = 'auto', imageUrl
     const { Snapshot } = require('../models');
     const DAY = 24 * 3600 * 1000;
     const snaps = await Snapshot.find({
-        deviceSerial: { $in: serials }, aiProcessed: true, simulated: { $ne: true },
+        deviceSerial: { $in: serials }, aiProcessed: true,
         createdAt: { $gte: new Date(Date.parse(ctx.current[0]) - DAY), $lte: new Date(Date.parse(ctx.current.at(-1)) + 2 * DAY) }
-    }).select('deviceSerial createdAt pestCount s3Key').lean();
+    }).select('deviceSerial createdAt pestCount s3Key simulated').lean(); // simulated history photos too (marked on the row)
     const best = new Map();
     for (const s of snaps) {
         const i = bucketOfDay.get(dailyStats.dayKeyOf(s.createdAt));
@@ -390,20 +390,26 @@ async function detectionHistoryData(cameras, ctx, granularity = 'auto', imageUrl
         for (const camera of cameras) {
             const days = byCamera.get(camera.deviceSerial);
             let scans = 0, total = 0, peak = 0, min = null, real = 0, simulated = 0;
+            const species = {}; // the highest count of each species in one photo of the period
             for (const day of b.days) {
                 const s = days?.get(day);
                 if (!s || !s.scans) continue;
                 scans += s.scans;
+                for (const sp of s.species || []) species[sp.name] = Math.max(species[sp.name] || 0, sp.peak || 0);
                 if (s.simulated) simulated++; else real++;
                 total += s.total || 0;
                 peak = Math.max(peak, s.peak || 0);
                 min = min === null ? (s.min || 0) : Math.min(min, s.min || 0);
             }
             if (!scans) continue;
-            rows.push({ from: b.from, to: b.to, deviceSerial: camera.deviceSerial, deviceName: camera.deviceName, scans, avg: round1(total / scans), peak, min: min ?? 0, ...(simulated ? { simulated: real ? 'partly' : 'all' } : {}), _photo: best.get(`${camera.deviceSerial}|${bi}`) || null });
+            rows.push({ from: b.from, to: b.to, deviceSerial: camera.deviceSerial, deviceName: camera.deviceName, scans, avg: round1(total / scans), peak, min: min ?? 0, species, threshold: thresholdOf(camera), risk: riskLevel(peak, thresholdOf(camera)), ...(simulated ? { simulated: real ? 'partly' : 'all' } : {}), _photo: best.get(`${camera.deviceSerial}|${bi}`) || null });
         }
     }
-    const shown = rows.reverse().map(({ _photo, ...row }) => ({ ...row, imageUrl: _photo?.s3Key ? imageUrl(_photo.s3Key) : null }));
+    const shown = rows.reverse().map(({ _photo, ...row }) => ({
+        ...row, imageUrl: _photo?.s3Key ? imageUrl(_photo.s3Key) : null,
+        // To open the photo's dialog (signed-in viewers): its id and the local day it was taken
+        ...(_photo?._id ? { snapshotId: String(_photo._id), photoDay: dailyStats.dayKeyOf(_photo.createdAt), simulatedPhoto: !!_photo.simulated } : {})
+    }));
     return { unit, rows: shown };
 }
 

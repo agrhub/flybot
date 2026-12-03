@@ -2338,6 +2338,7 @@
     "thisPeriod": "Kỳ này",
     "previousPeriod": "Kỳ trước",
     "history": {
+      "remark": "{scans} ảnh, trung bình {avg}, thấp nhất {min}",
       "search": "Tìm bẫy",
       "kind": { "all": "Tất cả", "real": "Thật", "simulated": "Mô phỏng" },
       "photo": "Ảnh (cao nhất)",

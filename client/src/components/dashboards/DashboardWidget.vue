@@ -145,32 +145,49 @@
         <template v-else>
         <div class="dash-history__bar">
           <el-input v-model="historySearch" :placeholder="t('dashboards.history.search')" clearable size="small" class="dash-history__search" />
+          <el-select v-model="historyRisk" clearable size="small" :placeholder="t('history.allStatus')" class="dash-history__risk" :aria-label="t('history.allStatus')">
+            <el-option v-for="risk in ['high', 'moderate', 'low']" :key="risk" :label="t(`history.risk.${risk}`)" :value="risk" />
+          </el-select>
           <el-segmented v-model="historyKind" :options="historyKindOptions" size="small" />
         </div>
-        <el-table :data="historyPage" size="small" :max-height="Math.max(120, bodyHeight - 84)" style="width: 100%">
+        <el-table :data="historyPage" size="small" :max-height="Math.max(120, bodyHeight - 84)" style="width: 100%" @row-click="openHistoryRow">
           <el-table-column :label="t(`dashboards.periodUnit.${data.unit}`)" min-width="110">
-            <template #default="{ row }">{{ formatPeriod(row.from, row.to, data.unit) }} <el-tag v-if="row.simulated" size="small" type="info" effect="plain" class="ml-1">{{ t('dashboards.history.simulated') }}</el-tag></template>
+            <template #default="{ row }">{{ formatPeriod(row.from, row.to, data.unit) }}</template>
           </el-table-column>
-          <el-table-column prop="deviceName" :label="t('dashboards.ranking.trap')" min-width="120" />
-          <el-table-column :label="t('dashboards.history.photo')" width="96">
+          <el-table-column prop="deviceName" :label="t('history.colCamera')" min-width="120" />
+          <el-table-column :label="t('analytics.image')" width="96">
             <template #default="{ row }">
-              <el-image v-if="row.imageUrl" :src="row.imageUrl" :alt="t('dashboards.history.photo')" fit="cover" loading="lazy" class="dash-history__thumb" :preview-src-list="[row.imageUrl]" preview-teleported />
+              <el-image v-if="row.imageUrl" :src="row.imageUrl" :alt="t('analytics.image')" fit="cover" loading="lazy" class="dash-history__thumb" />
               <span v-else class="dash-widget__meta">--</span>
             </template>
           </el-table-column>
-          <el-table-column :label="t('dashboards.history.scans')" width="80" align="right">
-            <template #default="{ row }">{{ formatNumber(row.scans) }}</template>
+          <el-table-column :label="t('analytics.totalCount')" width="110" align="center">
+            <template #default="{ row }">
+              <span class="dash-history__count">{{ formatNumber(row.peak) }}</span><span class="dash-widget__meta"> / {{ row.threshold ?? '--' }}</span>
+              <div v-if="row.simulated"><el-tag size="small" type="info" effect="plain">{{ t('dashboards.history.simulated') }}</el-tag></div>
+            </template>
           </el-table-column>
-          <el-table-column :label="t('dashboards.history.avg')" width="80" align="right">
-            <template #default="{ row }">{{ formatNumber(row.avg) }}</template>
+          <el-table-column :label="t('history.colAlarm')" width="110">
+            <template #default="{ row }"><el-tag :type="HISTORY_RISK_TAG[row.risk] || 'info'" effect="light" size="small" round>{{ t(`history.risk.${row.risk || 'low'}`) }}</el-tag></template>
           </el-table-column>
-          <el-table-column :label="t('dashboards.history.peak')" width="80" align="right">
-            <template #default="{ row }">{{ formatNumber(row.peak) }}</template>
+          <el-table-column :label="t('analytics.speciesBreakdown')" min-width="190">
+            <template #default="{ row }">
+              <div class="dash-history__species">
+                <el-tag v-for="(count, name) in (row.species || {})" :key="name" type="success" effect="light" size="small" round>{{ speciesName(name, t) }}: {{ count }}</el-tag>
+                <span v-if="!Object.keys(row.species || {}).length" class="dash-widget__meta">--</span>
+              </div>
+            </template>
           </el-table-column>
-          <el-table-column :label="t('dashboards.history.min')" width="80" align="right">
-            <template #default="{ row }">{{ formatNumber(row.min) }}</template>
+          <el-table-column :label="t('analytics.aiRemarks')" min-width="200" show-overflow-tooltip>
+            <template #default="{ row }"><span class="dash-widget__meta">{{ t('dashboards.history.remark', { scans: formatNumber(row.scans), avg: formatNumber(row.avg), min: formatNumber(row.min) }) }}</span></template>
+          </el-table-column>
+          <el-table-column :label="t('common.actions')" width="70" align="center">
+            <template #default="{ row }">
+              <el-button v-if="row.snapshotId" :aria-label="t('analytics.inspectSnapshot')" :icon="View" circle size="small" @click.stop="openHistoryRow(row)" />
+            </template>
           </el-table-column>
         </el-table>
+        <DetectionModal :visible="historyModal" :item="historyItem" @close="historyModal = false" />
         <el-pagination v-model:current-page="historyPageNo" v-model:page-size="historyPageSize" :page-sizes="[10, 25, 50, 100]" :total="historyRows.length" layout="total, sizes, prev, pager, next" size="small" background class="dash-history__pager" />
         </template>
       </template>
@@ -220,9 +237,11 @@ import { ref, computed, watch, nextTick, onBeforeUnmount } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Chart from 'chart.js/auto';
 import {
-  Odometer, TrendCharts, PieChart, Histogram, Picture, VideoCamera, Warning, DataLine, TopRight, Camera, Grid, Timer, List, Document,
+  Odometer, TrendCharts, PieChart, Histogram, Picture, VideoCamera, Warning, DataLine, TopRight, Camera, Grid, Timer, List, Document, View,
 } from '@element-plus/icons-vue';
 import StatCard from '@/components/common/StatCard.vue';
+import DetectionModal from '@/components/modals/DetectionModal.vue';
+import api from '@/services/api';
 import CatchBarChart from '@/components/charts/CatchBarChart.vue';
 import ActivityHeatmap from '@/components/charts/ActivityHeatmap.vue';
 import { speciesName } from '@/utils/species';
@@ -239,16 +258,33 @@ const props = defineProps({
 // Detection history table: search by trap, real or simulated days, paging (all rows come from the server)
 const historySearch = ref('');
 const historyKind = ref('all');
+const historyRisk = ref('');
+const HISTORY_RISK_TAG = { high: 'danger', moderate: 'warning', low: 'success' };
+// The photo of a row opens in the same dialog as the Analytics history (signed-in viewers only: a public link has no
+// photo records to read, and a click then does nothing)
+const historyModal = ref(false);
+const historyItem = ref(null);
+const openHistoryRow = async (row) => {
+  if (!row?.snapshotId) return;
+  try {
+    const { data } = await api.getHistory({ deviceSerials: [row.deviceSerial], startDate: row.photoDay, endDate: row.photoDay, limit: 100 });
+    const item = (data?.data || data?.records || data?.results || []).find(r => String(r._id) === row.snapshotId);
+    if (!item) return;
+    historyItem.value = item;
+    historyModal.value = true;
+  } catch { /* not signed in: nothing to open */ }
+};
 const historyPageNo = ref(1);
 const historyPageSize = ref(25);
 const historyKindOptions = computed(() => ['all', 'real', 'simulated'].map(k => ({ value: k, label: t(`dashboards.history.kind.${k}`) })));
 const historyRows = computed(() => {
   const q = historySearch.value.trim().toLowerCase();
   return (props.data?.rows || []).filter(r => (!q || String(r.deviceName || '').toLowerCase().includes(q))
+    && (!historyRisk.value || r.risk === historyRisk.value)
     && (historyKind.value === 'all' || (historyKind.value === 'simulated' ? !!r.simulated : !r.simulated)));
 });
 const historyPage = computed(() => historyRows.value.slice((historyPageNo.value - 1) * historyPageSize.value, historyPageNo.value * historyPageSize.value));
-watch([historySearch, historyKind, historyPageSize, () => props.data], () => { historyPageNo.value = 1; });
+watch([historySearch, historyKind, historyRisk, historyPageSize, () => props.data], () => { historyPageNo.value = 1; });
 
 
 const WIDGET_ICONS = {
@@ -391,6 +427,9 @@ onBeforeUnmount(destroyChart);
 <style scoped>
 .dash-history__bar { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
 .dash-history__search { max-width: 220px; }
+.dash-history__risk { width: 150px; }
+.dash-history__count { font-weight: 600; }
+.dash-history__species { display: flex; flex-wrap: wrap; gap: 4px; }
 .dash-history__pager { margin-top: 8px; justify-content: flex-end; flex-wrap: wrap; }
 .dash-history__thumb { width: 72px; height: 44px; border-radius: 6px; display: block; }
 .dash-widget :deep(.dash-widget__body) {
