@@ -16,8 +16,22 @@ function listCameras(filter = {}) {
 /**
  * Take a photo now. Returns { buffer, picUrl } (the photo and the link it was downloaded from,
  * which the Roboflow provider can fetch directly) or null when the camera gave no image.
+ * EZVIZ_CAPTURE_SOURCE=stream: a full-resolution frame of the camera's main stream first
+ * (services/ezvizStreamFrame.js, no picUrl), the cloud capture API when that fails.
  */
 async function snapshot(deviceSerial) {
+    const env = require('../config/env');
+    if (env.EZVIZ_CAPTURE_SOURCE === 'stream') {
+        try {
+            const camera = await Camera.findOne({ deviceSerial }).select('validateCode').lean();
+            const frame = await require('../services/ezvizStreamFrame').grabFrame(deviceSerial, {
+                code: camera?.validateCode || '', ffmpegPath: env.FFMPEG_PATH, timeoutMs: env.EZVIZ_STREAM_TIMEOUT_MS
+            });
+            return { buffer: frame.buffer, picUrl: null, width: frame.width, height: frame.height, source: 'stream' };
+        } catch (err) {
+            console.warn(`⚠️ EZVIZ stream frame failed (${deviceSerial}), using the capture API: ${err.message}`);
+        }
+    }
     const captureRes = await ezvizService.captureDevice(deviceSerial);
     if (captureRes?.code != '200' || !captureRes.data?.picUrl) {
         console.log(`Can't get image from device ${deviceSerial}`);

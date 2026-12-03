@@ -76,6 +76,42 @@ test('ezviz: the adapter wraps the EZVIZ service as before (no image = null, sch
     assert.equal(status.power.mode, 'powered');
 });
 
+test('ezviz: EZVIZ_CAPTURE_SOURCE=stream takes a main-stream frame, and the capture API when it fails', async () => {
+    const owner = await createUser({ role: 'manager' });
+    await createCamera(owner, { deviceSerial: 'EZ2', status: 1, validateCode: 'ABCDEF' });
+    const streamFrame = require('../src/services/ezvizStreamFrame');
+    const saved = { source: env.EZVIZ_CAPTURE_SOURCE, grab: streamFrame.grabFrame, capture: ezvizService.captureDevice };
+    const asked = [];
+    let captureCalls = 0;
+    ezvizService.captureDevice = async () => { captureCalls++; return { code: '20007', msg: 'offline' }; };
+    try {
+        env.EZVIZ_CAPTURE_SOURCE = 'stream';
+        streamFrame.grabFrame = async (serial, opts) => {
+            asked.push({ serial, code: opts.code });
+            return { buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]), width: 2304, height: 1296, source: 'stream' };
+        };
+        const shot = await ezviz.snapshot('EZ2');
+        assert.equal(shot.source, 'stream');
+        assert.equal(shot.width, 2304);
+        assert.equal(shot.picUrl, null);
+        assert.deepEqual(asked, [{ serial: 'EZ2', code: 'ABCDEF' }], 'the camera verification code reaches the live address');
+        assert.equal(captureCalls, 0);
+
+        streamFrame.grabFrame = async () => { throw new Error('ffmpeg: no frame'); };
+        assert.equal(await ezviz.snapshot('EZ2'), null, 'the capture API answered "offline"');
+        assert.equal(captureCalls, 1, 'a failed stream frame falls back to the capture API');
+
+        env.EZVIZ_CAPTURE_SOURCE = 'capture';
+        streamFrame.grabFrame = async () => { throw new Error('must not be called'); };
+        assert.equal(await ezviz.snapshot('EZ2'), null);
+        assert.equal(captureCalls, 2, 'the default stays the capture API');
+    } finally {
+        env.EZVIZ_CAPTURE_SOURCE = saved.source;
+        streamFrame.grabFrame = saved.grab;
+        ezvizService.captureDevice = saved.capture;
+    }
+});
+
 test('camos: shadow and RPC go through the IoT data plane; snapshot waits for the device upload', async () => {
     const owner = await createUser({ role: 'manager' });
     await createCamera(owner, { deviceSerial: 'ESP1', platform: 'camos', status: 1, device: { lastSeenAt: new Date(), tokenHash: 'x' } });

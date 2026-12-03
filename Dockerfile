@@ -30,6 +30,9 @@ ENV NODE_ENV=production
 # Cloud Run sets PORT itself; this is the default elsewhere
 ENV PORT=8080
 
+# ffmpeg decodes one H.265 frame of an EZVIZ camera's main stream (EZVIZ_CAPTURE_SOURCE=stream)
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+
 COPY package.json package-lock.json ./
 COPY client/package.json client/package.json
 COPY server/package.json server/package.json

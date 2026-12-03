@@ -114,6 +114,12 @@ const config = {
     // "true": the browser player gets a per-user EZVIZ sub-account token limited to the cameras
     // that user may view, instead of the app account token (services/ezvizRamService.js)
     EZVIZ_RAM_TOKENS: process.env.EZVIZ_RAM_TOKENS || 'false',
+    // Where an EZVIZ photo comes from: "capture" (the cloud capture API, the camera's small picture)
+    // or "stream" (one frame of the H.265 main stream through ffmpeg, full resolution; the capture
+    // API when the stream gives no frame). services/ezvizStreamFrame.js
+    EZVIZ_CAPTURE_SOURCE: (process.env.EZVIZ_CAPTURE_SOURCE || 'capture').trim().toLowerCase() === 'stream' ? 'stream' : 'capture',
+    FFMPEG_PATH: (process.env.FFMPEG_PATH || 'ffmpeg').trim(),
+    EZVIZ_STREAM_TIMEOUT_MS: Math.min(Math.max(parseInt(process.env.EZVIZ_STREAM_TIMEOUT_MS, 10) || 25000, 5000), 120000),
     DOMAIN_AREAS: {
         "us": "https://iusopen.ezvizlife.com",
         "sa": "https://isaopen.ezvizlife.com",
