@@ -6,7 +6,7 @@
           <div class="section-title">{{ title || t('analytics.tabHistory') }}</div>
           <div class="section-subtitle">{{ t('history.subtitle') }}</div>
         </div>
-        <el-dropdown trigger="click" :disabled="exporting" @command="runExport">
+        <el-dropdown trigger="click" :disabled="exporting" @command="onExportCommand">
           <el-button type="primary" plain :icon="Download" :loading="exporting">
             {{ exporting ? progressText : t('history.export') }}
           </el-button>
@@ -148,6 +148,27 @@
       />
     </div>
 
+    <!-- Export options: how much detail the PDF or Excel file has -->
+    <el-dialog v-model="exportDialog.visible" :title="t('history.exportOptions.title')" width="420px" append-to-body>
+      <el-form label-position="top">
+        <el-form-item :label="t('history.exportOptions.level')">
+          <el-radio-group v-model="exportDialog.level">
+            <el-radio-button v-for="level in EXPORT_LEVELS" :key="level" :value="level">{{ t(`history.exportOptions.levels.${level}`) }}</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="exportDialog.level !== 'record'" :label="t('history.exportOptions.stat')">
+          <el-radio-group v-model="exportDialog.stat">
+            <el-radio-button v-for="stat in EXPORT_STATS" :key="stat" :value="stat">{{ t(`history.exportOptions.stats.${stat}`) }}</el-radio-button>
+          </el-radio-group>
+          <div class="text-xs mt-2" style="color: var(--el-text-color-secondary)">{{ t('history.exportOptions.hint') }}</div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="exportDialog.visible = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" :icon="Download" @click="confirmExport">{{ t('history.export') }}</el-button>
+      </template>
+    </el-dialog>
+
     <DetectionModal :visible="modalVisible" :item="selectedItem" @close="closeModal" @updated="onSnapshotUpdated" />
   </el-card>
 </template>
@@ -164,6 +185,7 @@ import DetectionModal from '@/components/modals/DetectionModal.vue';
 import DateRangeFilter from '@/components/common/DateRangeFilter.vue';
 import { speciesName } from '@/utils/species';
 import { rangeDates, sameDateRange, dateRangeLabel } from '@/utils/dateRange';
+import { aggregateHistory, EXPORT_LEVELS, EXPORT_STATS } from '@/utils/historyAggregate';
 import { fetchAllHistory, exportHistoryPdf, exportHistoryXlsx, exportCorrectionsJson } from '@/utils/historyExport';
 
 /**
@@ -310,7 +332,21 @@ const loadAll = async () => {
   return fetchAllHistory(buildQuery(), (done, all) => Object.assign(progress, { done, total: all }));
 };
 
-const runExport = async (kind) => {
+// PDF and Excel ask first how much detail to export; the corrections file has no options
+const exportDialog = reactive({ visible: false, kind: 'pdf', level: 'record', stat: 'max' });
+const onExportCommand = (kind) => {
+  if (kind === 'pdf' || kind === 'xlsx') {
+    Object.assign(exportDialog, { visible: true, kind });
+    return;
+  }
+  runExport(kind);
+};
+const confirmExport = () => {
+  exportDialog.visible = false;
+  runExport(exportDialog.kind, { level: exportDialog.level, stat: exportDialog.stat });
+};
+
+const runExport = async (kind, { level = 'record', stat = 'max' } = {}) => {
   if (kind === 'corrections') {
     exporting.value = true;
     try {
@@ -325,20 +361,25 @@ const runExport = async (kind) => {
     }
     return;
   }
-  if (total.value > LARGE_EXPORT) {
+  const askLarge = async (count) => {
+    if (count <= LARGE_EXPORT) return true;
     try {
-      await ElMessageBox.confirm(t('history.largeExport', { count: total.value }), t('history.export'), {
+      await ElMessageBox.confirm(t('history.largeExport', { count }), t('history.export'), {
         type: 'warning',
         confirmButtonText: t('history.export'),
         cancelButtonText: t('common.cancel'),
       });
+      return true;
     } catch {
-      return;
+      return false;
     }
-  }
+  };
+  if (level === 'record' && !(await askLarge(total.value))) return;
   exporting.value = true;
   try {
-    const items = await loadAll();
+    const all = await loadAll();
+    const items = aggregateHistory(all, { level, stat, note: (lv, st, scans) => t('history.exportOptions.note', { level: t(`history.exportOptions.levels.${lv}`), stat: t(`history.exportOptions.stats.${st}`), scans }) });
+    if (level !== 'record' && !(await askLarge(items.length))) return;
     Object.assign(progress, { step: 'images', done: 0, total: items.length });
     const onProgress = (done, all) => Object.assign(progress, { done, total: all });
     const stamp = new Date().toISOString().slice(0, 10);
