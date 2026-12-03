@@ -2338,6 +2338,7 @@
     "thisPeriod": "This period",
     "previousPeriod": "Previous period",
     "history": {
+      "simulated": "Simulated",
       "scans": "Photos",
       "avg": "Average",
       "peak": "Highest",

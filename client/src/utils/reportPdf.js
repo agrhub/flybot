@@ -203,7 +203,7 @@ export async function exportReportPdf({ t, locale, report, range, widgets, data,
       case 'detectionHistory':
         table(
           [t(`dashboards.periodUnit.${d.unit}`), t('dashboards.ranking.trap'), t('dashboards.history.scans'), t('dashboards.history.avg'), t('dashboards.history.peak'), t('dashboards.history.min')],
-          (d.rows || []).map(r => [formatPeriod(r.from, r.to, d.unit), r.deviceName, formatNumber(r.scans), formatNumber(r.avg), formatNumber(r.peak), formatNumber(r.min)]),
+          (d.rows || []).map(r => [formatPeriod(r.from, r.to, d.unit) + (r.simulated ? ` (${t('dashboards.history.simulated')})` : ''), r.deviceName, formatNumber(r.scans), formatNumber(r.avg), formatNumber(r.peak), formatNumber(r.min)]),
           { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } }
         );
         break;

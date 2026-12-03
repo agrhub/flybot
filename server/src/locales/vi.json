@@ -680,6 +680,7 @@
   },
   "reportPdf": {
     "history": {
+      "simulated": "Mô phỏng",
       "scans": "Số ảnh",
       "avg": "Trung bình",
       "peak": "Cao nhất",

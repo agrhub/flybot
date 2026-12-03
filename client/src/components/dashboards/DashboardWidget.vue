@@ -144,7 +144,7 @@
         <el-empty v-if="!data.rows?.length" :description="t('dashboards.noDetections')" :image-size="56" />
         <el-table v-else :data="data.rows" size="small" :max-height="bodyHeight" style="width: 100%">
           <el-table-column :label="t(`dashboards.periodUnit.${data.unit}`)" min-width="110">
-            <template #default="{ row }">{{ formatPeriod(row.from, row.to, data.unit) }}</template>
+            <template #default="{ row }">{{ formatPeriod(row.from, row.to, data.unit) }} <el-tag v-if="row.simulated" size="small" type="info" effect="plain" class="ml-1">{{ t('dashboards.history.simulated') }}</el-tag></template>
           </el-table-column>
           <el-table-column prop="deviceName" :label="t('dashboards.ranking.trap')" min-width="120" />
           <el-table-column :label="t('dashboards.history.scans')" width="80" align="right">

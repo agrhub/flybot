@@ -216,7 +216,7 @@ function buildReportPdf({ dashboard, data, range, language, generatedAt = new Da
                 break;
             case 'detectionHistory':
                 table([t(`reportPdf.unit.${d.unit}`), t('reportPdf.ranking.trap'), t('reportPdf.history.scans'), t('reportPdf.history.avg'), t('reportPdf.history.peak'), t('reportPdf.history.min')],
-                    (d.rows || []).map(r => [period(r.from, r.to, d.unit), r.deviceName, num(r.scans), num(r.avg), num(r.peak), num(r.min)]),
+                    (d.rows || []).map(r => [period(r.from, r.to, d.unit) + (r.simulated ? ` (${t('reportPdf.history.simulated')})` : ''), r.deviceName, num(r.scans), num(r.avg), num(r.peak), num(r.min)]),
                     { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' }, 5: { halign: 'right' } });
                 break;
             case 'activity':

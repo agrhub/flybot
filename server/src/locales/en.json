@@ -680,6 +680,7 @@
   },
   "reportPdf": {
     "history": {
+      "simulated": "Simulated",
       "scans": "Photos",
       "avg": "Average",
       "peak": "Highest",

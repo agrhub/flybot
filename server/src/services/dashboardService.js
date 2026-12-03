@@ -353,15 +353,15 @@ async function latestSnapshotData(cameras, latest, judged, imageUrl) {
 
 /**
  * Detection history: per camera and period (day, week or month), how many photos were analyzed and the count per
- * photo: average, highest and lowest (from the daily statistics; simulated days are left out).
+ * photo: average, highest and lowest (from the daily statistics, simulated days included and marked).
  */
 async function detectionHistoryData(cameras, ctx, granularity = 'auto') {
     const { unit, buckets } = bucketsOf(ctx.current, granularity);
     const serials = cameras.map(c => c.deviceSerial);
     if (!serials.length || !ctx.current.length) return { unit, rows: [] };
     const { DailyStat } = require('../models');
-    const stats = await DailyStat.find({ deviceSerial: { $in: serials }, simulated: { $ne: true }, day: { $gte: ctx.current[0], $lte: ctx.current.at(-1) } })
-        .select('deviceSerial day scans total peak min').lean();
+    const stats = await DailyStat.find({ deviceSerial: { $in: serials }, day: { $gte: ctx.current[0], $lte: ctx.current.at(-1) } })
+        .select('deviceSerial day scans total peak min simulated').lean();
     const byCamera = new Map();
     for (const s of stats) {
         if (!byCamera.has(s.deviceSerial)) byCamera.set(s.deviceSerial, new Map());
@@ -371,17 +371,18 @@ async function detectionHistoryData(cameras, ctx, granularity = 'auto') {
     for (const b of buckets) {
         for (const camera of cameras) {
             const days = byCamera.get(camera.deviceSerial);
-            let scans = 0, total = 0, peak = 0, min = null;
+            let scans = 0, total = 0, peak = 0, min = null, real = 0, simulated = 0;
             for (const day of b.days) {
                 const s = days?.get(day);
                 if (!s || !s.scans) continue;
                 scans += s.scans;
+                if (s.simulated) simulated++; else real++;
                 total += s.total || 0;
                 peak = Math.max(peak, s.peak || 0);
                 min = min === null ? (s.min || 0) : Math.min(min, s.min || 0);
             }
             if (!scans) continue;
-            rows.push({ from: b.from, to: b.to, deviceSerial: camera.deviceSerial, deviceName: camera.deviceName, scans, avg: round1(total / scans), peak, min: min ?? 0 });
+            rows.push({ from: b.from, to: b.to, deviceSerial: camera.deviceSerial, deviceName: camera.deviceName, scans, avg: round1(total / scans), peak, min: min ?? 0, ...(simulated ? { simulated: real ? 'partly' : 'all' } : {}) });
         }
     }
     return { unit, rows: rows.reverse().slice(0, 300) };
