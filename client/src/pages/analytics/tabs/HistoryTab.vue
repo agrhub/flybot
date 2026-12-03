@@ -28,5 +28,9 @@ const pdfSections = async () => {
 const photoCount = () => historyRef.value?.total ?? 0;
 const largeExport = () => historyRef.value?.LARGE_EXPORT ?? 300;
 
-defineExpose({ pdfSections, photoCount, largeExport });
+// The detail level of the history (every record, or one row per period) that the full PDF follows
+const setDetail = (level, stat) => historyRef.value?.setDetail(level, stat);
+const getDetail = () => historyRef.value?.getDetail();
+
+defineExpose({ pdfSections, photoCount, largeExport, setDetail, getDetail });
 </script>

@@ -48,6 +48,13 @@
         <el-select :aria-label="t('history.allReviews')" v-model="filters.review" clearable :placeholder="t('history.allReviews')" class="history-select">
           <el-option v-for="review in REVIEWS" :key="review" :label="t(`history.review.${review}`)" :value="review" />
         </el-select>
+        <el-select :aria-label="t('history.exportOptions.level')" v-model="filters.level" class="history-select">
+          <template #prefix><el-icon><Grid /></el-icon></template>
+          <el-option v-for="level in EXPORT_LEVELS" :key="level" :label="t(`history.exportOptions.levels.${level}`)" :value="level" />
+        </el-select>
+        <el-select v-if="filters.level !== 'record'" :aria-label="t('history.exportOptions.stat')" v-model="filters.stat" class="history-select">
+          <el-option v-for="stat in EXPORT_STATS" :key="stat" :label="t(`history.exportOptions.stats.${stat}`)" :value="stat" />
+        </el-select>
         <el-button v-if="diverged" link type="primary" :icon="RefreshLeft" @click="resetToDefaults">{{ t('filters.useShared') }}</el-button>
       </div>
     </template>
@@ -66,7 +73,7 @@
 
       <el-table-column :label="t('analytics.time')" min-width="160">
         <template #default="{ row }">
-          <span class="meta-text whitespace-nowrap">{{ formatDate(row.createdAt) }}</span>
+          <span class="meta-text whitespace-nowrap">{{ row.aggregate ? row.aggregate.key : formatDate(row.createdAt) }}</span>
         </template>
       </el-table-column>
 
@@ -219,6 +226,9 @@ const filters = reactive({
   range: { ...props.defaultRange },
   risk: '',
   review: '',
+  // How much detail the table (and the exports) show: every record, or one row per camera and period
+  level: 'record',
+  stat: 'max',
 });
 
 const showCameraFilter = computed(() => !props.cameraSerials);
@@ -260,10 +270,27 @@ const formatDate = (iso) => (iso ? new Date(iso).toLocaleString(locale.value ===
 
 // Only the latest request may fill the table (an older, slower one is ignored)
 let requestId = 0;
+const noteOf = (level, stat, scans) => t('history.exportOptions.note', { level: t(`history.exportOptions.levels.${level}`), stat: t(`history.exportOptions.stats.${stat}`), scans });
+const aggregated = (items, level = filters.level, stat = filters.stat) => aggregateHistory(items, { level, stat, note: noteOf });
+// Every record of the current filters, kept while only the detail level changes
+let rawKey = '';
+let raw = [];
 const fetchHistory = async () => {
   const id = ++requestId;
   loading.value = true;
   try {
+    if (filters.level !== 'record') {
+      if (rawKey !== queryKey.value) {
+        const all = await fetchAllHistory(buildQuery());
+        if (id !== requestId) return;
+        raw = all;
+        rawKey = queryKey.value;
+      }
+      const rows = aggregated(raw);
+      total.value = rows.length;
+      records.value = rows.slice((page.value - 1) * pageSize.value, page.value * pageSize.value);
+      return;
+    }
     const res = await api.getHistory({ ...buildQuery(), page: page.value, limit: pageSize.value });
     if (id !== requestId) return;
     records.value = res.data?.results || [];
@@ -279,6 +306,10 @@ const fetchHistory = async () => {
 };
 
 watch(queryKey, () => {
+  page.value = 1;
+  fetchHistory();
+});
+watch(() => [filters.level, filters.stat], () => {
   page.value = 1;
   fetchHistory();
 });
@@ -327,16 +358,22 @@ const filterLines = () => [
 ];
 
 /** Everything matching the filters, for this table's exports and the full analytics PDF. */
-const loadAll = async () => {
+const loadRaw = async () => {
   Object.assign(progress, { step: 'records', done: 0, total: total.value });
   return fetchAllHistory(buildQuery(), (done, all) => Object.assign(progress, { done, total: all }));
 };
+const loadAll = async () => aggregated(await loadRaw());
+const setDetail = (level, stat) => {
+  filters.level = level;
+  filters.stat = stat;
+};
+const getDetail = () => ({ level: filters.level, stat: filters.stat });
 
 // PDF and Excel ask first how much detail to export; the corrections file has no options
 const exportDialog = reactive({ visible: false, kind: 'pdf', level: 'record', stat: 'max' });
 const onExportCommand = (kind) => {
   if (kind === 'pdf' || kind === 'xlsx') {
-    Object.assign(exportDialog, { visible: true, kind });
+    Object.assign(exportDialog, { visible: true, kind, level: filters.level, stat: filters.stat });
     return;
   }
   runExport(kind);
@@ -377,8 +414,7 @@ const runExport = async (kind, { level = 'record', stat = 'max' } = {}) => {
   if (level === 'record' && !(await askLarge(total.value))) return;
   exporting.value = true;
   try {
-    const all = await loadAll();
-    const items = aggregateHistory(all, { level, stat, note: (lv, st, scans) => t('history.exportOptions.note', { level: t(`history.exportOptions.levels.${lv}`), stat: t(`history.exportOptions.stats.${st}`), scans }) });
+    const items = aggregated(await loadRaw(), level, stat);
     if (level !== 'record' && !(await askLarge(items.length))) return;
     Object.assign(progress, { step: 'images', done: 0, total: items.length });
     const onProgress = (done, all) => Object.assign(progress, { done, total: all });
@@ -405,7 +441,7 @@ const runExport = async (kind, { level = 'record', stat = 'max' } = {}) => {
 
 onMounted(fetchHistory);
 
-defineExpose({ loadAll, filterLines, fetchHistory, total, LARGE_EXPORT });
+defineExpose({ loadAll, filterLines, fetchHistory, total, LARGE_EXPORT, setDetail, getDetail });
 </script>
 
 <style scoped>

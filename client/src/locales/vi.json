@@ -2338,6 +2338,7 @@
     "thisPeriod": "Kỳ này",
     "previousPeriod": "Kỳ trước",
     "history": {
+      "photo": "Ảnh (cao nhất)",
       "simulated": "Mô phỏng",
       "scans": "Số ảnh",
       "avg": "Trung bình",

@@ -27,6 +27,28 @@
       <span class="filters-hint">{{ t('filters.pageHint') }}</span>
     </div>
 
+    <!-- The one PDF with the three tabs: how much detail its detection history has -->
+    <el-dialog v-model="pdfDialog.visible" :title="t('analytics.exportAllPdf')" width="460px" append-to-body>
+      <p class="mb-4" style="color: var(--el-text-color-regular)">{{ t('analytics.exportAllHint') }}</p>
+      <el-form label-position="top">
+        <el-form-item :label="t('history.exportOptions.level')">
+          <el-radio-group v-model="pdfDialog.level">
+            <el-radio-button v-for="level in EXPORT_LEVELS" :key="level" :value="level">{{ t(`history.exportOptions.levels.${level}`) }}</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item v-if="pdfDialog.level !== 'record'" :label="t('history.exportOptions.stat')">
+          <el-radio-group v-model="pdfDialog.stat">
+            <el-radio-button v-for="stat in EXPORT_STATS" :key="stat" :value="stat">{{ t(`history.exportOptions.stats.${stat}`) }}</el-radio-button>
+          </el-radio-group>
+          <div class="text-xs mt-2" style="color: var(--el-text-color-secondary)">{{ t('history.exportOptions.hint') }}</div>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="pdfDialog.visible = false">{{ t('common.cancel') }}</el-button>
+        <el-button type="primary" @click="confirmPdf">{{ t('analytics.exportAllPdf') }}</el-button>
+      </template>
+    </el-dialog>
+
     <el-tabs v-model="activeSubTab" data-tour="analytics-tabs">
       <el-tab-pane name="trends">
         <template #label>
@@ -62,7 +84,7 @@
 </template>
 
 <script setup>
-import { ref, computed, watch } from 'vue';
+import { ref, reactive, computed, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { ElMessageBox, ElNotification } from 'element-plus';
@@ -70,6 +92,7 @@ import { Document, List, TrendCharts, VideoCamera, DataAnalysis } from '@element
 import { useCameras } from '@/composables/useCameras';
 import StatisticsTab from './tabs/StatisticsTab.vue';
 import HistoryTab from './tabs/HistoryTab.vue';
+import { EXPORT_LEVELS, EXPORT_STATS } from '@/utils/historyAggregate';
 import InsightsTab from './tabs/InsightsTab.vue';
 import PageHeader from '@/components/common/PageHeader.vue';
 import DateRangeFilter from '@/components/common/DateRangeFilter.vue';
@@ -106,19 +129,25 @@ const progressText = computed(() => (progress.value.total
   ? t('history.progress.images', progress.value)
   : t('common.exporting')));
 
-const exportToPdf = async () => {
+const pdfDialog = reactive({ visible: false, level: 'record', stat: 'max' });
+const exportToPdf = () => {
+  Object.assign(pdfDialog, { visible: true, ...(historyRef.value?.getDetail?.() || {}) });
+};
+const confirmPdf = async () => {
+  pdfDialog.visible = false;
+  historyRef.value?.setDetail?.(pdfDialog.level, pdfDialog.stat);
+  // Every record: ask first when there are many photos (a grouped history has far fewer rows)
   const photos = historyRef.value?.photoCount() || 0;
-  const message = photos > (historyRef.value?.largeExport() || 300)
-    ? `${t('analytics.exportAllHint')} ${t('history.largeExport', { count: photos })}`
-    : t('analytics.exportAllHint');
-  try {
-    await ElMessageBox.confirm(message, t('analytics.exportAllPdf'), {
-      type: 'info',
-      confirmButtonText: t('analytics.exportAllPdf'),
-      cancelButtonText: t('common.cancel'),
-    });
-  } catch {
-    return;
+  if (pdfDialog.level === 'record' && photos > (historyRef.value?.largeExport() || 300)) {
+    try {
+      await ElMessageBox.confirm(t('history.largeExport', { count: photos }), t('analytics.exportAllPdf'), {
+        type: 'warning',
+        confirmButtonText: t('analytics.exportAllPdf'),
+        cancelButtonText: t('common.cancel'),
+      });
+    } catch {
+      return;
+    }
   }
   exportingPdf.value = true;
   progress.value = { done: 0, total: 0 };
