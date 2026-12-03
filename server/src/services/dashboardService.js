@@ -353,9 +353,10 @@ async function latestSnapshotData(cameras, latest, judged, imageUrl) {
 
 /**
  * Detection history: per camera and period (day, week or month), how many photos were analyzed and the count per
- * photo: average, highest and lowest (from the daily statistics, simulated days included and marked).
+ * photo: average, highest and lowest (from the daily statistics, simulated days included and marked), and the
+ * period's photo with the highest count (real photos only).
  */
-async function detectionHistoryData(cameras, ctx, granularity = 'auto') {
+async function detectionHistoryData(cameras, ctx, granularity = 'auto', imageUrl = () => null) {
     const { unit, buckets } = bucketsOf(ctx.current, granularity);
     const serials = cameras.map(c => c.deviceSerial);
     if (!serials.length || !ctx.current.length) return { unit, rows: [] };
@@ -367,8 +368,25 @@ async function detectionHistoryData(cameras, ctx, granularity = 'auto') {
         if (!byCamera.has(s.deviceSerial)) byCamera.set(s.deviceSerial, new Map());
         byCamera.get(s.deviceSerial).set(s.day, s);
     }
+    // The photo with the highest count of each camera and period
+    const bucketOfDay = new Map();
+    buckets.forEach((b, i) => b.days.forEach(day => bucketOfDay.set(day, i)));
+    const { Snapshot } = require('../models');
+    const DAY = 24 * 3600 * 1000;
+    const snaps = await Snapshot.find({
+        deviceSerial: { $in: serials }, aiProcessed: true, simulated: { $ne: true },
+        createdAt: { $gte: new Date(Date.parse(ctx.current[0]) - DAY), $lte: new Date(Date.parse(ctx.current.at(-1)) + 2 * DAY) }
+    }).select('deviceSerial createdAt pestCount s3Key').lean();
+    const best = new Map();
+    for (const s of snaps) {
+        const i = bucketOfDay.get(dailyStats.dayKeyOf(s.createdAt));
+        if (i === undefined || !s.s3Key) continue;
+        const key = `${s.deviceSerial}|${i}`;
+        if (!best.has(key) || (s.pestCount || 0) > (best.get(key).pestCount || 0)) best.set(key, s);
+    }
     const rows = [];
-    for (const b of buckets) {
+    for (let bi = 0; bi < buckets.length; bi++) {
+        const b = buckets[bi];
         for (const camera of cameras) {
             const days = byCamera.get(camera.deviceSerial);
             let scans = 0, total = 0, peak = 0, min = null, real = 0, simulated = 0;
@@ -382,10 +400,11 @@ async function detectionHistoryData(cameras, ctx, granularity = 'auto') {
                 min = min === null ? (s.min || 0) : Math.min(min, s.min || 0);
             }
             if (!scans) continue;
-            rows.push({ from: b.from, to: b.to, deviceSerial: camera.deviceSerial, deviceName: camera.deviceName, scans, avg: round1(total / scans), peak, min: min ?? 0, ...(simulated ? { simulated: real ? 'partly' : 'all' } : {}) });
+            rows.push({ from: b.from, to: b.to, deviceSerial: camera.deviceSerial, deviceName: camera.deviceName, scans, avg: round1(total / scans), peak, min: min ?? 0, ...(simulated ? { simulated: real ? 'partly' : 'all' } : {}), _photo: best.get(`${camera.deviceSerial}|${bi}`) || null });
         }
     }
-    return { unit, rows: rows.reverse().slice(0, 300) };
+    const shown = rows.reverse().slice(0, 300).map(({ _photo, ...row }) => ({ ...row, imageUrl: _photo?.s3Key ? imageUrl(_photo.s3Key) : null }));
+    return { unit, rows: shown };
 }
 
 const CATCH_WIDGETS = ['kpi', 'trend', 'catchesByTrap', 'species', 'cameraRanking', 'dailyTable', 'detectionHistory'];
@@ -455,7 +474,7 @@ async function computeWidgetData(dashboard, serials, { imageUrl, range: wanted =
             case 'species': data = { species: speciesTotals(catches, ctx.current) }; break;
             case 'cameraRanking': data = cameraRankingData(scopedCameras, ctx, latest, judged); break;
             case 'dailyTable': data = dailyTableData(catches, ctx, granularity); break;
-            case 'detectionHistory': data = await detectionHistoryData(scopedCameras, ctx, granularity); break;
+            case 'detectionHistory': data = await detectionHistoryData(scopedCameras, ctx, granularity, imageUrl); break;
             case 'activity': data = scoped.length ? await activityData(scoped, widgetRange) : null; break;
             case 'latestSnapshot': data = await latestSnapshotData(scopedCameras, latest, judged, imageUrl); break;
             default: data = null;

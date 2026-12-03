@@ -147,6 +147,12 @@
             <template #default="{ row }">{{ formatPeriod(row.from, row.to, data.unit) }} <el-tag v-if="row.simulated" size="small" type="info" effect="plain" class="ml-1">{{ t('dashboards.history.simulated') }}</el-tag></template>
           </el-table-column>
           <el-table-column prop="deviceName" :label="t('dashboards.ranking.trap')" min-width="120" />
+          <el-table-column :label="t('dashboards.history.photo')" width="96">
+            <template #default="{ row }">
+              <el-image v-if="row.imageUrl" :src="row.imageUrl" :alt="t('dashboards.history.photo')" fit="cover" loading="lazy" class="dash-history__thumb" :preview-src-list="[row.imageUrl]" preview-teleported />
+              <span v-else class="dash-widget__meta">--</span>
+            </template>
+          </el-table-column>
           <el-table-column :label="t('dashboards.history.scans')" width="80" align="right">
             <template #default="{ row }">{{ formatNumber(row.scans) }}</template>
           </el-table-column>
@@ -361,6 +367,7 @@ onBeforeUnmount(destroyChart);
 </script>
 
 <style scoped>
+.dash-history__thumb { width: 72px; height: 44px; border-radius: 6px; display: block; }
 .dash-widget :deep(.dash-widget__body) {
   padding: 14px 16px;
 }
