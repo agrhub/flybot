@@ -97,7 +97,7 @@ function writeExport(user, out, now = new Date()) {
                 plots: plots.filter(p => String(p.farmId) === String(f._id)).map(p => ({ name: p.name, areaHa: p.areaHa, alertThreshold: p.alertThreshold, boundary: p.boundary }))
             })), null, 2));
             await addCsv('daily_stats.csv', ['day', 'deviceSerial', 'highestCount', 'total', 'photos', 'species'],
-                DailyStat.find({ deviceSerial: { $in: serials } }).sort({ deviceSerial: 1, day: 1 }).lean().cursor(),
+                DailyStat.find({ deviceSerial: { $in: serials }, simulated: { $ne: true } }).sort({ deviceSerial: 1, day: 1 }).lean().cursor(),
                 r => [r.day, r.deviceSerial, r.peak, r.total, r.scans, (r.species || []).map(s => `${s.name}:${s.total}`).join(' ')]);
             await addCsv('detections.csv', ['time', 'deviceSerial', 'analyzed', 'pests', 'bySpecies', 'review', 'reviewedAt'],
                 Snapshot.find({ deviceSerial: { $in: serials } }).sort({ createdAt: 1 })

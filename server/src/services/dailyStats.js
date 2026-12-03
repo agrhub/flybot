@@ -91,7 +91,7 @@ async function rebuildRange(deviceSerial, fromDate, toDate) {
         })), { ordered: false });
     }
     // Days that no longer have processed scans
-    await DailyStat.deleteMany({ deviceSerial, day: { $gte: fromKey, $lte: toKey, $nin: inRange.map(d => d.day) } });
+    await DailyStat.deleteMany({ deviceSerial, simulated: { $ne: true }, day: { $gte: fromKey, $lte: toKey, $nin: inRange.map(d => d.day) } });
     return inRange.length;
 }
 
