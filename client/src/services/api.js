@@ -717,6 +717,14 @@ export default {
     if (endDate) params.append('endDate', endDate);
     return apiClient.get(`/ai/statistics?${params.toString()}`);
   },
+  // One row per camera and day from the daily statistics (simulated days flagged): { deviceSerials, startDate, endDate }
+  getDailyStats({ deviceSerials = [], startDate = null, endDate = null } = {}) {
+    const params = {};
+    if (deviceSerials.length) params.deviceSerials = deviceSerials.join(',');
+    if (startDate) params.startDate = startDate;
+    if (endDate) params.endDate = endDate;
+    return apiClient.get('/ai/daily-stats', { params });
+  },
   // Analytics insights: per-trap table, daily catches, activity by hour, temperatures
   getInsights(deviceSerial = 'all', days = 14) {
     return apiClient.get('/ai/insights', { params: { deviceSerial, days } });

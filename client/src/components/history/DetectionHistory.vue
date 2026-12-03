@@ -85,7 +85,9 @@
 
       <el-table-column :label="t('analytics.image')" width="100">
         <template #default="{ row }">
-          <el-image :src="api.getImageUrl(row.imageUrl || row.s3Key)" :alt="t('analytics.image')" fit="cover" loading="lazy" class="thumb" />
+          <el-image v-if="!row.noPhoto" :src="api.getImageUrl(row.imageUrl || row.s3Key)" :alt="t('analytics.image')" fit="cover" loading="lazy" class="thumb" />
+          <el-tag v-else-if="row.simulated" type="info" effect="plain" size="small">{{ t('dashboards.history.simulated') }}</el-tag>
+          <span v-else class="meta-text">--</span>
         </template>
       </el-table-column>
 
@@ -192,7 +194,7 @@ import DetectionModal from '@/components/modals/DetectionModal.vue';
 import DateRangeFilter from '@/components/common/DateRangeFilter.vue';
 import { speciesName } from '@/utils/species';
 import { rangeDates, sameDateRange, dateRangeLabel } from '@/utils/dateRange';
-import { aggregateHistory, EXPORT_LEVELS, EXPORT_STATS } from '@/utils/historyAggregate';
+import { aggregateHistory, aggregateDaily, EXPORT_LEVELS, EXPORT_STATS } from '@/utils/historyAggregate';
 import { fetchAllHistory, exportHistoryPdf, exportHistoryXlsx, exportCorrectionsJson } from '@/utils/historyExport';
 
 /**
@@ -271,22 +273,37 @@ const formatDate = (iso) => (iso ? new Date(iso).toLocaleString(locale.value ===
 // Only the latest request may fill the table (an older, slower one is ignored)
 let requestId = 0;
 const noteOf = (level, stat, scans) => t('history.exportOptions.note', { level: t(`history.exportOptions.levels.${level}`), stat: t(`history.exportOptions.stats.${stat}`), scans });
-const aggregated = (items, level = filters.level, stat = filters.stat) => aggregateHistory(items, { level, stat, note: noteOf });
-// Every record of the current filters, kept while only the detail level changes
+// Every record and the daily statistics of the current filters, kept while only the detail level changes
 let rawKey = '';
 let raw = [];
+let daily = [];
+const fromDailyStats = (level) => ['day', 'week', 'month'].includes(level) && !filters.risk && !filters.review;
+const aggregated = (level = filters.level, stat = filters.stat) => {
+  const photoRows = aggregateHistory(raw, { level, stat, note: noteOf });
+  // Day, week and month rows come from the daily statistics, so days without photos in the list (simulated days,
+  // photos kept elsewhere) are in too; the risk and review filters only exist on photos
+  return fromDailyStats(level) ? aggregateDaily(daily, photoRows, { level, stat, note: noteOf }) : photoRows;
+};
+// Load what a grouped view needs (once per set of filters)
+const ensureData = async (onProgress) => {
+  if (rawKey === queryKey.value) return;
+  const key = queryKey.value;
+  const [all, stats] = await Promise.all([
+    fetchAllHistory(buildQuery(), onProgress),
+    api.getDailyStats({ deviceSerials: scopeSerials.value, startDate: buildQuery().startDate, endDate: buildQuery().endDate }).then(r => r.data?.rows || []).catch(() => []),
+  ]);
+  raw = all;
+  daily = stats;
+  rawKey = key;
+};
 const fetchHistory = async () => {
   const id = ++requestId;
   loading.value = true;
   try {
     if (filters.level !== 'record') {
-      if (rawKey !== queryKey.value) {
-        const all = await fetchAllHistory(buildQuery());
-        if (id !== requestId) return;
-        raw = all;
-        rawKey = queryKey.value;
-      }
-      const rows = aggregated(raw);
+      await ensureData();
+      if (id !== requestId) return;
+      const rows = aggregated();
       total.value = rows.length;
       records.value = rows.slice((page.value - 1) * pageSize.value, page.value * pageSize.value);
       return;
@@ -328,6 +345,7 @@ const setPageSize = (value) => {
 const modalVisible = ref(false);
 const selectedItem = ref(null);
 const openModal = (item) => {
+  if (item?.noPhoto) return;
   selectedItem.value = item;
   modalVisible.value = true;
 };
@@ -360,9 +378,13 @@ const filterLines = () => [
 /** Everything matching the filters, for this table's exports and the full analytics PDF. */
 const loadRaw = async () => {
   Object.assign(progress, { step: 'records', done: 0, total: total.value });
-  return fetchAllHistory(buildQuery(), (done, all) => Object.assign(progress, { done, total: all }));
+  await ensureData((done, all) => Object.assign(progress, { done, total: all }));
 };
-const loadAll = async () => aggregated(await loadRaw());
+const loadAll = async () => {
+  if (filters.level === 'record') { await loadRaw(); return raw; }
+  await loadRaw();
+  return aggregated();
+};
 const setDetail = (level, stat) => {
   filters.level = level;
   filters.stat = stat;
@@ -414,7 +436,8 @@ const runExport = async (kind, { level = 'record', stat = 'max' } = {}) => {
   if (level === 'record' && !(await askLarge(total.value))) return;
   exporting.value = true;
   try {
-    const items = aggregated(await loadRaw(), level, stat);
+    await loadRaw();
+    const items = level === 'record' ? raw : aggregated(level, stat);
     if (level !== 'record' && !(await askLarge(items.length))) return;
     Object.assign(progress, { step: 'images', done: 0, total: items.length });
     const onProgress = (done, all) => Object.assign(progress, { done, total: all });

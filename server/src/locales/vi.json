@@ -323,6 +323,7 @@
     "invalid_date_up_to_90_days_back_not": "Ngày không hợp lệ (tối đa 90 ngày trước, không ở tương lai).",
     "invalid_date_up_to_a_year_back_not": "Ngày không hợp lệ (tối đa một năm trước, không ở tương lai).",
     "invalid_date_range": "Khoảng ngày không hợp lệ.",
+    "daily_statistics_could_not_be_read": "Không đọc được thống kê theo ngày.",
     "invalid_email_or_password": "Email hoặc mật khẩu không đúng.",
     "invalid_file_path": "Đường dẫn tệp không hợp lệ.",
     "invalid_language": "Ngôn ngữ không hợp lệ.",

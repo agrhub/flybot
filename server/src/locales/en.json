@@ -323,6 +323,7 @@
     "invalid_date_up_to_90_days_back_not": "Invalid date (up to 90 days back, not in the future).",
     "invalid_date_up_to_a_year_back_not": "Invalid date (up to a year back, not in the future).",
     "invalid_date_range": "Invalid date range.",
+    "daily_statistics_could_not_be_read": "Daily statistics could not be read.",
     "invalid_email_or_password": "Invalid email or password.",
     "invalid_file_path": "Invalid file path.",
     "invalid_language": "Invalid language.",
