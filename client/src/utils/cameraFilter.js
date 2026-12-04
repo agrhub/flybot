@@ -3,7 +3,7 @@
  * online state, the platform (ezviz / camos), the trap kind (sticky / lure) and the source (real / simulated demo).
  * Kept pure for tests.
  */
-const platformOf = (cam) => (cam?.platform === 'camos' || cam?.platform === 'kinesis' ? 'camos' : 'ezviz');
+const platformOf = (cam) => (['camos', 'camosServer', 'kinesis'].includes(cam?.platform) ? 'camos' : 'ezviz');
 
 // Lower case without Vietnamese accents, so "vinh long" finds "Vĩnh Long"
 const fold = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').toLowerCase();

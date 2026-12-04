@@ -114,6 +114,12 @@ const config = {
     // "true": the browser player gets a per-user EZVIZ sub-account token limited to the cameras
     // that user may view, instead of the app account token (services/ezvizRamService.js)
     EZVIZ_RAM_TOKENS: process.env.EZVIZ_RAM_TOKENS || 'false',
+    // Where an EZVIZ photo comes from: "capture" (the cloud capture API, the camera's small picture)
+    // or "stream" (one frame of the H.265 main stream through ffmpeg, full resolution; the capture
+    // API when the stream gives no frame). services/ezvizStreamFrame.js
+    EZVIZ_CAPTURE_SOURCE: (process.env.EZVIZ_CAPTURE_SOURCE || 'capture').trim().toLowerCase() === 'stream' ? 'stream' : 'capture',
+    FFMPEG_PATH: (process.env.FFMPEG_PATH || 'ffmpeg').trim(),
+    EZVIZ_STREAM_TIMEOUT_MS: Math.min(Math.max(parseInt(process.env.EZVIZ_STREAM_TIMEOUT_MS, 10) || 25000, 5000), 120000),
     DOMAIN_AREAS: {
         "us": "https://iusopen.ezvizlife.com",
         "sa": "https://isaopen.ezvizlife.com",
@@ -212,6 +218,19 @@ const config = {
     STRIPE_WEBHOOK_SECRET: (process.env.STRIPE_WEBHOOK_SECRET || '').trim(),
     STRIPE_API_URL: (process.env.STRIPE_API_URL || 'https://api.stripe.com').trim().replace(/\/+$/, ''),
     STRIPE_WEBHOOK_TOLERANCE: Math.min(Math.max(parseInt(process.env.STRIPE_WEBHOOK_TOLERANCE || '300', 10) || 300, 30), 3600),
+    // CamOS server (Ant Media Server) Open API (camos-ai-camera protocol/open-api.md): FlyBot is a tenant of it.
+    // CAMOS_API_URL is the base up to /openapi/v1; the app id and secret key are made by a CamOS admin (Tenants) and
+    // never leave the server. CAMOS_WEBHOOK_SECRET is the secret of the webhook registered for POST /api/camos-server/webhook.
+    // Empty URL: the camosServer platform is off
+    CAMOS_API_URL: (process.env.CAMOS_API_URL || '').trim().replace(/\/+$/, ''),
+    CAMOS_APP_ID: (process.env.CAMOS_APP_ID || '').trim(),
+    CAMOS_SECRET_KEY: (process.env.CAMOS_SECRET_KEY || '').trim(),
+    CAMOS_WEBHOOK_SECRET: (process.env.CAMOS_WEBHOOK_SECRET || '').trim(),
+    // The hourly catch-up reads the CamOS server's events of this many hours back (it keeps 30 days)
+    CAMOS_CATCHUP_HOURS: Math.min(Math.max(parseInt(process.env.CAMOS_CATCHUP_HOURS || '48', 10) || 48, 1), 720),
+    CAMOS_WEBHOOK_TOLERANCE: Math.min(Math.max(parseInt(process.env.CAMOS_WEBHOOK_TOLERANCE || '300', 10) || 300, 30), 3600),
+    // Test servers use a private CA or a self-signed certificate: "false" skips the certificate check (ignored when NODE_ENV=production)
+    CAMOS_TLS_VERIFY: process.env.CAMOS_TLS_VERIFY !== 'false' || process.env.NODE_ENV === 'production',
     // Zero-touch self-registration of the public firmware (flybot-aws CONTRACTS 2a): POST /api/device/register
     // signs the camera's CSR with AWS IoT. "false" turns it off (503). Thing type and policy of the stack
     SELF_REGISTRATION: process.env.SELF_REGISTRATION !== 'false',

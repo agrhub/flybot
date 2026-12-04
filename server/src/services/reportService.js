@@ -36,7 +36,7 @@ async function buildWeeklyReport(user, now = new Date()) {
     const fromKey = addDays(prevStart, -1);
 
     const [rows, cardEvents, treatments] = await Promise.all([
-        DailyStat.find({ deviceSerial: { $in: serials }, day: { $gte: fromKey, $lte: lastKey } }).select('deviceSerial day peak total scans').lean(),
+        DailyStat.find({ deviceSerial: { $in: serials }, simulated: { $ne: true }, day: { $gte: fromKey, $lte: lastKey } }).select('deviceSerial day peak total scans').lean(),
         MaintenanceEvent.find({ deviceSerial: { $in: serials }, type: 'card_replaced', at: { $gte: new Date(now.getTime() - 16 * DAY_MS) } }).select('deviceSerial at').lean(),
         Treatment.countDocuments({ cameraSerials: { $in: serials }, at: { $gte: new Date(`${weekStart}T00:00:00+07:00`), $lte: now } })
     ]);

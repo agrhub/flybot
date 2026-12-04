@@ -44,8 +44,9 @@
                 <el-button type="primary" size="small" :icon="VideoCamera" :loading="kvsLoading" @click="playLiveStream">{{ t('cameras.live') }}</el-button>
                 <el-button size="small" :icon="Clock" :loading="requestingLive" @click="requestLive">{{ t('cameras.requestLive') }}</el-button>
               </div>
+              <el-button v-else-if="isCamosServer && camera && !liveClosed" type="primary" size="small" :icon="VideoCamera" :loading="camosServerLoading" class="mt-4" data-test="camos-server-live" @click="playLiveStream">{{ t('cameras.live') }}</el-button>
               <el-button
-                v-else-if="camera && camera.canManage !== false"
+                v-else-if="camera && camera.canManage !== false && !isCamosServer"
                 @click="openValidateCodeDialog"
                 type="primary"
                 size="small"
@@ -67,9 +68,9 @@
         <div class="flex flex-wrap items-center gap-2" data-tour="camera-status">
           <!-- Live or Playback only: connecting, errors and sleep are on the player, online / offline next to the name -->
           <el-tag :type="streamTagType" effect="light" round size="small" data-test="live-status">{{ streamTagText }}</el-tag>
-          <el-tag :type="isCamos ? 'primary' : 'info'" effect="plain" size="small">{{ t(`cameras.platform.${camera?.platform || 'ezviz'}`) }}</el-tag>
+          <el-tag :type="isCamos || isCamosServer ? 'primary' : 'info'" effect="plain" size="small">{{ t(`cameras.platform.${camera?.platform || 'ezviz'}`) }}</el-tag>
           <el-tag v-if="isCamos && playingTier" type="info" effect="plain" size="small" data-test="live-tier">{{ playingTier }}</el-tag>
-          <el-tag v-if="!isCamos && !camera?.simulated" type="success" effect="plain" size="small">HD</el-tag>
+          <el-tag v-if="!isCamos && !isCamosServer && !camera?.simulated" type="success" effect="plain" size="small">HD</el-tag>
           <DeviceSignal v-if="isCamos && camera?.device && demoAllows(camera, 'device')" :device="camera.device" :online="camera.status === 1" />
           <el-tooltip v-if="lowPower" :content="lowPowerHint" placement="top">
             <el-tag type="danger" effect="light" round size="small" data-test="battery-critical">{{ t('cameras.batteryCritical', { hours: lowPowerHours }) }}</el-tag>
@@ -189,7 +190,7 @@
 
     <!-- Recordings: clips and a timeline under the video (EZVIZ SD card; CamOS photos are in the history) -->
     <PlaybackControls
-      v-if="!isCamos"
+      v-if="!isCamos && !isCamosServer"
       data-tour="camera-playback"
       :camera="camera"
       @play-playback="handlePlayPlayback"
@@ -200,7 +201,7 @@
     <TrapMaintenanceCard v-if="camera" :camera="camera" data-tour="camera-upkeep" />
 
     <!-- Firmware of an EZVIZ camera; a CamOS camera's firmware and console log are tabs of its Camera settings -->
-    <CameraFirmwareCard v-if="camera && !camera.simulated && !isCamos && demoAllows(camera, 'device')" :camera="camera" />
+    <CameraFirmwareCard v-if="camera && !camera.simulated && !isCamos && !isCamosServer && demoAllows(camera, 'device')" :camera="camera" />
 
     <!-- Verification Code Dialog -->
     <el-dialog
@@ -280,6 +281,8 @@ const currentStreamId = ref('')
 
 // CamOS cameras: live over KVS WebRTC, asked for at the next wake when the camera sleeps
 const isCamos = computed(() => ['camos', 'kinesis'].includes(props.camera?.platform))
+// A camera of a CamOS server: live over HLS from that server (platforms/camosServer.js hands the address and play token)
+const isCamosServer = computed(() => props.camera?.platform === 'camosServer')
 // A read-only demo camera whose live view the administrator has not opened to visitors
 const liveClosed = computed(() => props.camera?.liveOpen === false)
 // A simulated camera's latest photo, shown in place of a live view
@@ -394,6 +397,42 @@ const watchWake = (serial) => {
       }
     } catch { /* try again at the next tick */ }
   }, WAKE_POLL_MS)
+}
+// A CamOS server camera: the address and play token come from POST /live on the server; a stream lasts about 10
+// minutes, so it is asked for again just before `expiresAt` while this camera is still on screen
+const camosServerLoading = ref(false)
+let camosServerTimer = null
+const playCamosServer = async () => {
+  const serial = props.camera.deviceSerial
+  camosServerLoading.value = true
+  placeholderText.value = t('cameras.kvs.connecting')
+  currentStreamType.value = t('cameras.kvs.connecting')
+  try {
+    const res = await api.getCameraLive(serial)
+    const url = res.data?.hls?.url
+    if (props.camera?.deviceSerial !== serial) return
+    if (!/^https?:\/\//.test(url || '')) {
+      placeholderText.value = res.data?.message || t('cameras.player.streamUnavailable')
+      currentStreamType.value = t('cameras.streamError')
+      return
+    }
+    await initNativeHls(url)
+    currentStreamType.value = t('cameras.live')
+    const wait = new Date(res.data.expiresAt).getTime() - Date.now() - 15000
+    if (Number.isFinite(wait)) {
+      camosServerTimer = setTimeout(() => {
+        if (props.camera?.deviceSerial === serial && !playingBack.value) playLiveStream()
+      }, Math.max(wait, 5000))
+    }
+  } catch (err) {
+    const code = err.response?.data?.code
+    placeholderText.value = code === 'LIVE_NOT_CONFIGURED' ? t('cameras.camosServer.liveNotConfigured')
+      : code === 'DEVICE_OFFLINE' ? t('cameras.deviceOffline')
+        : requestErrorText(t, err, t('cameras.player.systemError'))
+    currentStreamType.value = t('cameras.streamError')
+  } finally {
+    camosServerLoading.value = false
+  }
 }
 const playKvs = async () => {
   stopWakeWatch()
@@ -545,6 +584,7 @@ const handleSaveValidateCode = async () => {
 
 const resetPlayer = () => {
   stopWakeWatch()
+  clearTimeout(camosServerTimer)
   kvsConfig.value = null
   if (hlsEzPlayer) {
     try { hlsEzPlayer.destroy() } catch (e) {}
@@ -785,6 +825,7 @@ const playLiveStream = async () => {
   }
 
   if (isCamos.value) return playKvs()
+  if (isCamosServer.value) return playCamosServer()
 
   // Automatically open popup only when camera is ENCRYPTED (isEncrypt === 1) and missing validateCode
   if (props.camera?.isEncrypt === 1 && !props.camera?.validateCode) {
@@ -895,7 +936,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  if (props.camera?.deviceSerial) {
+  if (props.camera?.deviceSerial && !isCamosServer.value) {
     api.disableStream(props.camera.deviceSerial, currentStreamId.value).catch(() => {})
   }
   resetPlayer()

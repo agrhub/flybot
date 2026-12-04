@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Photos taken while a trap was offline
+- A trap camera that loses its Wi-Fi or 4G keeps the photos it could not send on its microSD card and sends them when the network is back, oldest first and a few at a time to save the battery. FlyBot files each one at the time it was taken and counts the flies on it as usual.
+- A photo that arrives twice (the camera did not hear FlyBot's answer) is stored once.
+- An old photo arriving late does not replace the camera's latest picture and sends no alerts.
+
 ### Paying for a plan online
 - Workspace owners can pay for **PRO or ENTERPRISE** from the **Plans** page, monthly or yearly, with extra cameras: by **VietQR bank transfer (PayOS)** or **by card (Stripe)**, which renews automatically and can be stopped at any time.
 - **Settings → Plan & usage** shows the receipts and how the plan renews. FlyBot reminds you before a plan paid by transfer ends.

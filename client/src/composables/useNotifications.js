@@ -48,8 +48,12 @@ const TOAST_TYPE = { critical: 'error', warning: 'warning', info: 'success' };
 
 // Params that are stable keys (an image issue) become text in the current language
 function localizeParams(params) {
-  if (!params.issue) return params;
-  return { ...params, issueText: i18n.global.t(`cameras.imageQuality.issues.${params.issue}`) };
+  if (!params.issue && !params.fault) return params;
+  return {
+    ...params,
+    ...(params.issue ? { issueText: i18n.global.t(`cameras.imageQuality.issues.${params.issue}`) } : {}),
+    ...(params.fault ? { faultText: i18n.global.t(`notifications.faults.${params.fault}`) } : {})
+  };
 }
 
 function format(notification) {

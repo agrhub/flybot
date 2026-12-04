@@ -23,6 +23,7 @@ const deviceRoutes = require('./deviceRoutes');
 const workspaceRoutes = require('./workspaceRoutes');
 const billingRoutes = require('./billingRoutes');
 const paymentWebhookRoutes = require('./paymentWebhookRoutes');
+const camosServerRoutes = require('./camosServerRoutes');
 
 // S3 image stream route must be mounted before generic /api route
 router.use('/api/s3', s3Routes);
@@ -30,6 +31,8 @@ router.use('/api/s3', s3Routes);
 router.use('/api/device', deviceRoutes);
 // Payment providers' webhooks (signed by the provider, not a user session)
 router.use('/api/payments/webhooks', paymentWebhookRoutes);
+// Webhooks of a CamOS server (signed by it, not a user session)
+router.use('/api/camos-server', camosServerRoutes);
 router.use('/api/auth', authRoutes);
 router.use('/api/ai', aiRoutes);
 router.use('/api/notifications', notificationRoutes);

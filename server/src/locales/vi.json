@@ -127,6 +127,10 @@
       "battery_critical": {
         "subject": "🔋 {camera}: pin cạn, không sạc",
         "body": "Camera {camera} ({deviceSerial}) báo pin cạn ({voltage} V, {percent} %) và không được sạc. Để bảo vệ pin, camera ngừng chụp ảnh và cứ {hours} giờ thức dậy một lần để kiểm tra pin, cho tới khi được sạc lại. Hãy kiểm tra tấm pin mặt trời hoặc sạc cho camera."
+      },
+      "camera_fault": {
+        "subject": "⚠️ {camera}: {faultText}",
+        "body": "Camera {camera} ({deviceSerial}) báo: {faultText}. Hãy kiểm tra camera tại hiện trường."
       }
     },
     "cameraShared": {
@@ -207,6 +211,10 @@
       "subject": "Đánh giá chuyên gia FlyBot: {count}/{total} câu",
       "intro": "Chuyên gia đã gửi {count}/{total} câu trả lời từ trang đánh giá. Mỗi dòng một trường hợp: mã | đánh giá | ghi chú.",
       "footer": "Gửi từ trang đánh giá chuyên gia của FlyBot. Câu trả lời cũng được lưu trên máy chủ."
+    },
+    "cameraFaults": {
+      "tamper": "camera bị xê dịch hoặc bị can thiệp",
+      "sd_error": "thẻ nhớ của camera bị lỗi"
     }
   },
   "telegram": {
@@ -249,7 +257,7 @@
     "aws_marked_for_review": "Đã đánh dấu cần kiểm tra trong lịch sử ảnh.",
     "aws_nothing_to_send": "Không có gì để gửi.",
     "aws_sent": "Đã gửi.",
-    "aws_platform_must_be": "platform phải là 'ezviz' hoặc 'camos'.",
+    "aws_platform_must_be": "platform phải là 'ezviz', 'camos' hoặc 'camosServer'.",
     "aws_serial_registered_as_ezviz": "Số sê-ri này đã đăng ký là camera EZVIZ.",
     "aws_only_camos_provisioned": "Chỉ camera CamOS mới cấp phát theo cách này.",
     "aws_only_camos_live_request": "Chỉ camera CamOS mới nhận yêu cầu xem trực tiếp.",
@@ -269,6 +277,7 @@
     "aws_image_part_required": "Cần có phần image.",
     "aws_image_at_most_bytes": "image tối đa {bytes} byte.",
     "aws_image_must_be_jpeg": "image phải là JPEG.",
+    "aws_queued_capture_time": "Ảnh gửi muộn cần có capturedAt, cũ nhất 31 ngày.",
     "aws_action_must_be_one_of": "action phải là một trong {list}.",
     "aws_set_interval_needs_minutes": "set_interval cần minutes, một trong {list}.",
     "aws_set_isp_camos_only": "Thiết lập hình ảnh (set_isp) chỉ đổi được trên camera CamOS.",
@@ -314,6 +323,7 @@
     "invalid_date_up_to_90_days_back_not": "Ngày không hợp lệ (tối đa 90 ngày trước, không ở tương lai).",
     "invalid_date_up_to_a_year_back_not": "Ngày không hợp lệ (tối đa một năm trước, không ở tương lai).",
     "invalid_date_range": "Khoảng ngày không hợp lệ.",
+    "daily_statistics_could_not_be_read": "Không đọc được thống kê theo ngày.",
     "invalid_email_or_password": "Email hoặc mật khẩu không đúng.",
     "invalid_file_path": "Đường dẫn tệp không hợp lệ.",
     "invalid_language": "Ngôn ngữ không hợp lệ.",
@@ -657,9 +667,26 @@
     "firmware_bad_channel": "Kênh phải là alpha, beta hoặc ổn định (stable).",
     "fleet_channel_serials": "Hãy chọn tối đa 1000 camera.",
     "expert_review_not_found": "Không tìm thấy bảng đánh giá.",
-    "expert_review_bad_answers": "Câu trả lời không hợp lệ."
+    "expert_review_bad_answers": "Câu trả lời không hợp lệ.",
+    "camos_server_not_set_up": "Máy chủ CamOS chưa được cài đặt trên FlyBot này.",
+    "camos_server_unreachable": "Không kết nối được máy chủ CamOS. Hãy thử lại sau.",
+    "camos_server_unknown_serial": "Máy chủ CamOS không biết số sê-ri này.",
+    "camos_server_wrong_code": "Máy chủ CamOS không chấp nhận số sê-ri hoặc mã xác minh.",
+    "camos_server_other_account": "Camera này thuộc về một tài khoản CamOS khác.",
+    "camos_server_no_room": "Máy chủ CamOS không còn chỗ cho camera này.",
+    "camos_server_not_added": "Máy chủ CamOS không thêm được camera này.",
+    "camos_server_other_kind": "Số sê-ri này đã đăng ký là loại camera khác.",
+    "camos_server_webhook_not_set_up": "Webhook CamOS chưa được cài đặt.",
+    "camos_server_live_not_set_up": "Máy chủ CamOS chưa cài đặt xem trực tiếp."
   },
   "reportPdf": {
+    "history": {
+      "simulated": "Mô phỏng",
+      "scans": "Số ảnh",
+      "avg": "Trung bình",
+      "peak": "Cao nhất",
+      "min": "Thấp nhất"
+    },
     "range": "Khoảng thời gian: {from} - {to} ({days} ngày)",
     "generated": "Tạo lúc: {time}",
     "ownRange": "Khoảng riêng: {from} - {to}",
@@ -685,7 +712,8 @@
       "cameraRanking": "Bảng tổng hợp bẫy",
       "dailyTable": "Số ruồi theo kỳ",
       "activity": "Ruồi vào bẫy theo giờ",
-      "latestSnapshot": "Ảnh chụp mới nhất"
+      "latestSnapshot": "Ảnh chụp mới nhất",
+      "detectionHistory": "Lịch sử nhận dạng"
     },
     "kpi": {
       "catches": "Ruồi vào bẫy",

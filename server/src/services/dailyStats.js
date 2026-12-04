@@ -34,8 +34,9 @@ function addDays(key, n) {
 /**
  * Rollup documents for one camera from its processed snapshots in [from, to).
  */
-async function computeDays(deviceSerial, from, to) {
-    const match = { deviceSerial, aiProcessed: true, createdAt: { $gte: from, $lt: to } };
+async function computeDays(deviceSerial, from, to, { backfill = false } = {}) {
+    // Simulated history photos of a real camera (scripts/backfill_demo_photos.js) never count in its real days
+    const match = { deviceSerial, aiProcessed: true, createdAt: { $gte: from, $lt: to }, 'simulation.backfill': backfill ? true : { $ne: true } };
     const dayExpr = { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: TIMEZONE } };
     const [totals, species] = await Promise.all([
         Snapshot.aggregate([
@@ -91,7 +92,7 @@ async function rebuildRange(deviceSerial, fromDate, toDate) {
         })), { ordered: false });
     }
     // Days that no longer have processed scans
-    await DailyStat.deleteMany({ deviceSerial, day: { $gte: fromKey, $lte: toKey, $nin: inRange.map(d => d.day) } });
+    await DailyStat.deleteMany({ deviceSerial, simulated: { $ne: true }, day: { $gte: fromKey, $lte: toKey, $nin: inRange.map(d => d.day) } });
     return inRange.length;
 }
 
@@ -103,7 +104,7 @@ const refreshQueues = new Map();
  * After a snapshot's AI result changed. Never throws (statistics must not break captures).
  */
 function refreshForSnapshot(snapshot) {
-    if (!snapshot?.deviceSerial || !snapshot.createdAt) return Promise.resolve();
+    if (!snapshot?.deviceSerial || !snapshot.createdAt || snapshot.simulation?.backfill) return Promise.resolve();
     const serial = snapshot.deviceSerial;
     const run = (refreshQueues.get(serial) || Promise.resolve())
         .then(() => rebuildRange(serial, snapshot.createdAt, snapshot.createdAt))

@@ -1056,6 +1056,36 @@ async function getAiComparison(req, res) {
  * Analytics, Insights tab: per-trap table, daily catches per trap, catches by hour of day,
  * and daily temperatures next to catches.
  */
+/**
+ * GET /api/ai/daily-stats?deviceSerials=a,b&startDate=&endDate=
+ * One row per camera and local day from the daily statistics (photos analyzed, total, highest and lowest count per
+ * photo, species), simulated days included and flagged. For the detection history grouped by day, week or month.
+ */
+async function getDailyStats(req, res) {
+    try {
+        const all = await viewableCameras(req.user).lean();
+        const cameras = [...new Map(all.map(c => [c.deviceSerial, c])).values()];
+        const wanted = String(req.query.deviceSerials || '').split(',').map(s => s.trim()).filter(Boolean);
+        const shown = wanted.length ? cameras.filter(c => wanted.includes(c.deviceSerial)) : cameras;
+        if (wanted.length && !shown.length) return res.status(403).json({ success: false, message: "You do not have permission to access this camera." });
+        const start = req.query.startDate ? new Date(req.query.startDate) : null;
+        const end = req.query.endDate ? new Date(req.query.endDate) : null;
+        if ((start && Number.isNaN(start.getTime())) || (end && Number.isNaN(end.getTime()))) return res.status(400).json({ success: false, message: "Invalid date." });
+        const rows = await dailyStats.rows(shown.map(c => c.deviceSerial), start ? dailyStats.dayKeyOf(start) : '0000-00-00', end ? dailyStats.dayKeyOf(end) : null);
+        const nameOf = new Map(shown.map(c => [c.deviceSerial, c.deviceName || c.deviceSerial]));
+        res.json({
+            success: true,
+            rows: rows.map(r => ({
+                deviceSerial: r.deviceSerial, deviceName: nameOf.get(r.deviceSerial), day: r.day, scans: r.scans || 0, total: r.total || 0,
+                peak: r.peak || 0, min: r.min || 0, species: r.species || [], ...(r.simulated ? { simulated: true } : {})
+            }))
+        });
+    } catch (err) {
+        console.error('Daily statistics failed:', err.message);
+        res.status(500).json({ success: false, message: "Daily statistics could not be read." });
+    }
+}
+
 async function getAiInsights(req, res) {
     try {
         const days = Math.min(Math.max(parseInt(req.query.days, 10) || 14, 7), 30);
@@ -1420,6 +1450,7 @@ async function clearChatSession(req, res) {
 
 module.exports = {
     getAiInsights,
+    getDailyStats,
     getAiResults,
     analyzeRoboflowSnapshot,
     getAiStatistics,

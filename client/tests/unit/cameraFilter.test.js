@@ -25,6 +25,12 @@ describe('filterCameras', () => {
     expect(filterCameras(null)).toEqual([]);
   });
 
+  it('counts the cameras of a CamOS server as CamOS', () => {
+    const withServer = [...cams, { deviceSerial: 'AIC0001A2B3', deviceName: 'Lô A', platform: 'camosServer', status: 1 }];
+    expect(serials(filterCameras(withServer, { type: 'camos' }))).toEqual(['ESP0A1B2C3D4E5F', 'AIC54F29F5167FA', 'AIC0001A2B3']);
+    expect(serials(filterCameras(withServer, { type: 'ezviz' }))).toEqual(['BE4111159', 'BE4089629']);
+  });
+
   it('filters by trap kind (sticky by default) and by real or simulated', () => {
     const mixed = [
       { deviceSerial: 'REAL-LURE', trapKind: 'lure', status: 1 },

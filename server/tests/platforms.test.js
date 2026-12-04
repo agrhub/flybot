@@ -76,6 +76,42 @@ test('ezviz: the adapter wraps the EZVIZ service as before (no image = null, sch
     assert.equal(status.power.mode, 'powered');
 });
 
+test('ezviz: EZVIZ_CAPTURE_SOURCE=stream takes a main-stream frame, and the capture API when it fails', async () => {
+    const owner = await createUser({ role: 'manager' });
+    await createCamera(owner, { deviceSerial: 'EZ2', status: 1, validateCode: 'ABCDEF' });
+    const streamFrame = require('../src/services/ezvizStreamFrame');
+    const saved = { source: env.EZVIZ_CAPTURE_SOURCE, grab: streamFrame.grabFrame, capture: ezvizService.captureDevice };
+    const asked = [];
+    let captureCalls = 0;
+    ezvizService.captureDevice = async () => { captureCalls++; return { code: '20007', msg: 'offline' }; };
+    try {
+        env.EZVIZ_CAPTURE_SOURCE = 'stream';
+        streamFrame.grabFrame = async (serial, opts) => {
+            asked.push({ serial, code: opts.code });
+            return { buffer: Buffer.from([0xff, 0xd8, 0xff, 0xd9]), width: 2304, height: 1296, source: 'stream' };
+        };
+        const shot = await ezviz.snapshot('EZ2');
+        assert.equal(shot.source, 'stream');
+        assert.equal(shot.width, 2304);
+        assert.equal(shot.picUrl, null);
+        assert.deepEqual(asked, [{ serial: 'EZ2', code: 'ABCDEF' }], 'the camera verification code reaches the live address');
+        assert.equal(captureCalls, 0);
+
+        streamFrame.grabFrame = async () => { throw new Error('ffmpeg: no frame'); };
+        assert.equal(await ezviz.snapshot('EZ2'), null, 'the capture API answered "offline"');
+        assert.equal(captureCalls, 1, 'a failed stream frame falls back to the capture API');
+
+        env.EZVIZ_CAPTURE_SOURCE = 'capture';
+        streamFrame.grabFrame = async () => { throw new Error('must not be called'); };
+        assert.equal(await ezviz.snapshot('EZ2'), null);
+        assert.equal(captureCalls, 2, 'the default stays the capture API');
+    } finally {
+        env.EZVIZ_CAPTURE_SOURCE = saved.source;
+        streamFrame.grabFrame = saved.grab;
+        ezvizService.captureDevice = saved.capture;
+    }
+});
+
 test('camos: shadow and RPC go through the IoT data plane; snapshot waits for the device upload', async () => {
     const owner = await createUser({ role: 'manager' });
     await createCamera(owner, { deviceSerial: 'ESP1', platform: 'camos', status: 1, device: { lastSeenAt: new Date(), tokenHash: 'x' } });
@@ -550,4 +586,19 @@ test('camos: a GPS fix moves the map point unless it was pinned by hand; a 4G ce
     await request('/api/user/camera/location', { method: 'PUT', as: owner, body: { deviceSerial: 'ESP5', pinned: false } });
     assert.deepEqual(await at(), [10.72, 106.72], 'back to the last GPS fix');
     assert.equal((await models.Camera.findOne({ deviceSerial: 'ESP5' }).lean()).locationPinned, false);
+});
+
+test('ezviz: the cloud\'s 512 x 288 error picture (signalling timeout 405) is not a photo', () => {
+    const jpeg = require('jpeg-js');
+    const make = (width, height, fill) => {
+        const data = Buffer.alloc(width * height * 4, 255);
+        for (let y = 0; y < fill; y++) for (let x = 0; x < width; x++) { const i = (y * width + x) * 4; data[i] = data[i + 1] = data[i + 2] = 40; }
+        return jpeg.encode({ data, width, height }, 90).data;
+    };
+    // mostly white with a little text-like black: the error picture
+    assert.equal(ezviz.isErrorPlaceholder(make(512, 288, 20)), true);
+    // the same size but a dark scene is a real photo, and so is a white-ish photo of another size
+    assert.equal(ezviz.isErrorPlaceholder(make(512, 288, 250)), false);
+    assert.equal(ezviz.isErrorPlaceholder(make(768, 432, 20)), false);
+    assert.equal(ezviz.isErrorPlaceholder(Buffer.from('not a jpeg')), false);
 });

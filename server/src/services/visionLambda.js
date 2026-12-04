@@ -58,14 +58,14 @@ async function photoRef(snapshot) {
 
 /** The latest analyzed photo of the camera before this one. */
 async function previousSnapshot(snapshot) {
-    return Snapshot.findOne({ deviceSerial: snapshot.deviceSerial, aiProcessed: true, createdAt: { $lt: snapshot.createdAt } })
+    return Snapshot.findOne({ deviceSerial: snapshot.deviceSerial, aiProcessed: true, 'simulation.backfill': { $ne: true }, createdAt: { $lt: snapshot.createdAt } })
         .sort({ createdAt: -1 }).select('s3Key createdAt').lean();
 }
 
 /** Counts of the camera's earlier photos (last HISTORY_DAYS days, newest first, at most HISTORY_MAX). */
 async function historyOf(snapshot) {
     const since = new Date(new Date(snapshot.createdAt).getTime() - HISTORY_DAYS * 24 * 3600 * 1000);
-    const rows = await Snapshot.find({ deviceSerial: snapshot.deviceSerial, aiProcessed: true, createdAt: { $gte: since, $lt: snapshot.createdAt } })
+    const rows = await Snapshot.find({ deviceSerial: snapshot.deviceSerial, aiProcessed: true, 'simulation.backfill': { $ne: true }, createdAt: { $gte: since, $lt: snapshot.createdAt } })
         .sort({ createdAt: -1 }).limit(HISTORY_MAX).select('createdAt pestCount').lean();
     return rows.map(r => ({ capturedAt: new Date(r.createdAt).toISOString(), count: Number.isFinite(r.pestCount) ? r.pestCount : 0 }));
 }
@@ -265,7 +265,7 @@ const retryTimers = new Map();
  * stored, or { ok: false, error } (the photo is marked failed; the first failure schedules one
  * retry after retryDelayMs, whose success also runs the alerts and the webhook).
  */
-async function analyzeSnapshot(snapshotId, { buffer = null, attempt = 1, locale = 'vi' } = {}) {
+async function analyzeSnapshot(snapshotId, { buffer = null, attempt = 1, locale = 'vi', reanalysis = false } = {}) {
     const snapshot = await Snapshot.findById(snapshotId).lean();
     if (!snapshot) return { ok: false, error: new VisionError('photo_not_found', 'Photo not found.') };
     // A person's review is never overwritten by a late retry
@@ -283,7 +283,8 @@ async function analyzeSnapshot(snapshotId, { buffer = null, attempt = 1, locale 
         await require('./dailyStats').refreshForSnapshot(stored);
         console.log(`🤖 OpenCV Lambda processed snapshot ${snapshotId}: ${update.pestCount} insect(s), trace ${update.lambda.traceId || '-'} (attempt ${attempt})`);
         // The agent's proposals become confirm cards for the camera's owner (none without an owner)
-        if (Array.isArray(response.proposals) && response.proposals.length && !isUnclaimed(camera)) {
+        // (a re-analysis of an old photo, scripts/reanalyze_snapshots.js, proposes nothing and retries nothing)
+        if (!reanalysis && Array.isArray(response.proposals) && response.proposals.length && !isUnclaimed(camera)) {
             // A simulated demo photo (scripts/demo_sim.js) dates its proposals with the photo
             await require('./sentinelService').createLambdaProposals({ snapshot: stored, camera, proposals: response.proposals, traceId: update.lambda.traceId, evidence: response.evidence, ...(stored.simulated ? { now: new Date(stored.createdAt) } : {}) })
                 .catch(err => console.error(`⚠️ Lambda proposals not stored (${snapshotId}):`, err.message));
@@ -295,7 +296,7 @@ async function analyzeSnapshot(snapshotId, { buffer = null, attempt = 1, locale 
         await Snapshot.updateOne({ _id: snapshot._id, aiProcessed: false }, {
             $set: { 'lambda.status': 'failed', 'lambda.attempts': attempt, 'lambda.error': { code: error.code, message: String(error.message).slice(0, 300), at: now } }
         }).catch(() => {});
-        if (attempt < MAX_ATTEMPTS && error.code !== 'not_configured' && error.code !== 'photo_not_found') scheduleRetry(snapshotId, attempt + 1);
+        if (!reanalysis && attempt < MAX_ATTEMPTS && error.code !== 'not_configured' && error.code !== 'photo_not_found') scheduleRetry(snapshotId, attempt + 1);
         return { ok: false, error };
     }
 }

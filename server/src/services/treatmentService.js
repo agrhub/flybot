@@ -84,7 +84,7 @@ function effectRange(treatment, windowDays, now) {
  */
 async function loadEffectData(serials, fromKey, toKey) {
     const [rows, cardEvents, cameras] = await Promise.all([
-        DailyStat.find({ deviceSerial: { $in: serials }, day: { $gte: fromKey, $lte: toKey } }).select('deviceSerial day peak total scans').lean(),
+        DailyStat.find({ deviceSerial: { $in: serials }, simulated: { $ne: true }, day: { $gte: fromKey, $lte: toKey } }).select('deviceSerial day peak total scans').lean(),
         MaintenanceEvent.find({
             deviceSerial: { $in: serials },
             type: 'card_replaced',

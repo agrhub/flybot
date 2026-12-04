@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 
-const WIDGET_TYPES = ['kpi', 'trend', 'catchesByTrap', 'species', 'cameraRanking', 'dailyTable', 'activity', 'latestSnapshot'];
+const WIDGET_TYPES = ['kpi', 'trend', 'catchesByTrap', 'species', 'cameraRanking', 'dailyTable', 'activity', 'latestSnapshot', 'detectionHistory'];
 // Report time ranges: last 7 or 30 days, 3, 6 or 12 months, or chosen dates
 const RANGE_PRESETS = ['7d', '30d', '3m', '6m', '12m', 'custom'];
 const GRANULARITIES = ['auto', 'day', 'week', 'month'];

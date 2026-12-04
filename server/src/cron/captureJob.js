@@ -14,12 +14,13 @@ const snapshotEvents = require('../services/snapshotEvents');
  * After a snapshot's AI analysis: pest threshold, card change, plot and surge alerts, and the
  * repeated AI failure alert. Never throws.
  */
-async function checkAlerts(deviceSerial, snapshotId) {
+async function checkAlerts(deviceSerial, snapshotId, { history = false } = {}) {
     try {
         const analyzed = await Snapshot.findById(snapshotId);
         const succeeded = !!analyzed?.aiProcessed;
         await notificationService.recordAiResult(deviceSerial, succeeded);
-        if (succeeded) {
+        // A late photo older than one already stored says nothing about the trap now
+        if (succeeded && !history) {
             const count = notificationService.countPests(analyzed.aiResults?.summary);
             await notificationService.checkPestThreshold(deviceSerial, count);
             await maintenanceService.detectCardChange(deviceSerial, analyzed, count);
@@ -35,9 +36,10 @@ async function checkAlerts(deviceSerial, snapshotId) {
  * Store one photo of a camera: upload to S3, the Snapshot row, the camera thumbnail. Returns the
  * saved document. `trigger`: 'sentinel' (an extra photo FlyBot Sentinel asked for; the camera's
  * schedule is not moved), or what a CamOS camera said ('schedule' | 'rpc' | 'boot'); `meta`:
- * what the camera sent with the photo; `capturedAt`: when it was taken (default now).
+ * what the camera sent with the photo; `capturedAt`: when it was taken (default now); `latest`
+ * false: an older photo arriving late (CamOS store-and-forward), which leaves the thumbnail alone.
  */
-async function storeSnapshot(deviceSerial, buffer, { trigger, meta, capturedAt } = {}) {
+async function storeSnapshot(deviceSerial, buffer, { trigger, meta, capturedAt, latest = true } = {}) {
     const fileName = `${deviceSerial}_${Date.now()}.jpg`;
     const s3Key = `snapshots/${deviceSerial}/${fileName}`;
 
@@ -65,6 +67,7 @@ async function storeSnapshot(deviceSerial, buffer, { trigger, meta, capturedAt }
     }
 
     // Save thumbnail image to Camera for display across cameras and settings pages
+    if (!latest) return savedDoc;
     try {
         await Camera.updateMany(
             { deviceSerial: deviceSerial },
@@ -87,9 +90,11 @@ async function storeSnapshot(deviceSerial, buffer, { trigger, meta, capturedAt }
  * After a photo is stored: the AI analysis, the alerts, the quality check and the
  * snapshot_analyzed webhook. `picUrl`: a link the Roboflow provider can fetch the photo from.
  * With AI_PROVIDER=sentinel no cloud model runs here: the photo waits for
- * POST /api/sentinel/analysis, and its alerts run then. Never throws.
+ * POST /api/sentinel/analysis, and its alerts run then. `history`: a CamOS photo sent late that is
+ * older than one already stored: analyzed and measured, but no alert and no camera quality state.
+ * Never throws.
  */
-async function finishSnapshot(savedDoc, buffer, { picUrl = null } = {}) {
+async function finishSnapshot(savedDoc, buffer, { picUrl = null, history = false } = {}) {
     const deviceSerial = savedDoc.deviceSerial;
     // A photo of a self-registered camera nobody claimed yet: analyzed (rule planner), but it
     // alerts nobody, gets no quality notice and no webhook (CONTRACTS 2a.3)
@@ -110,7 +115,7 @@ async function finishSnapshot(savedDoc, buffer, { picUrl = null } = {}) {
             console.log(`📸 Snapshot saved & sent to AI: ${deviceSerial}`);
 
             // 5. Alerts: pest threshold reached, or AI analysis failing repeatedly
-            await checkAlerts(deviceSerial, savedDoc._id);
+            await checkAlerts(deviceSerial, savedDoc._id, { history });
         } else {
             console.log(`📸 Snapshot saved, waiting for the Sentinel analysis: ${deviceSerial}`);
         }
@@ -119,7 +124,7 @@ async function finishSnapshot(savedDoc, buffer, { picUrl = null } = {}) {
         try {
             const analyzed = await Snapshot.findById(savedDoc._id).lean();
             const count = analyzed?.aiProcessed ? notificationService.countPests(analyzed.aiResults?.summary) : 0;
-            await imageQuality.checkSnapshot(analyzed || savedDoc, buffer, { count });
+            await imageQuality.checkSnapshot(analyzed || savedDoc, buffer, { count, history });
         } catch (qualityErr) {
             console.error(`⚠️ Image quality check failed (${deviceSerial}):`, qualityErr.message);
         }
@@ -203,14 +208,18 @@ let captureRunInProgress = false;
  * Capture every device whose schedule says it is due (see services/captureSchedule.js).
  * Runs on a short tick; a run is skipped if the previous one is still going.
  */
+// Cameras of a CamOS server captured at the same time (their own pool)
+const CAMOS_SERVER_CONCURRENCY = 2;
+
 async function autoCaptureDueCameras() {
     if (captureRunInProgress) return null;
     captureRunInProgress = true;
     try {
         // CamOS cameras take their photos by their own schedule (shadow capture.intervalMin) and
-        // upload them to the device API: only EZVIZ cameras are polled here
-        const cameras = await Camera.find({ $or: [{ platform: 'ezviz' }, { platform: { $exists: false } }], 'adminDisabled.at': { $exists: false } })
-            .select('deviceSerial captureIntervalMinutes captureDaytimeOnly lastCaptureAt sentinelInterval');
+        // upload them to the device API: only EZVIZ cameras and those of a CamOS server (platforms/camosServer.js,
+        // asked for a photo through its Open API) are polled here
+        const cameras = await Camera.find({ $or: [{ platform: { $in: ['ezviz', 'camosServer'] } }, { platform: { $exists: false } }], 'adminDisabled.at': { $exists: false }, 'device.deactivatedAt': { $exists: false } })
+            .select('deviceSerial platform captureIntervalMinutes captureDaytimeOnly lastCaptureAt sentinelInterval');
         let due = dueSerials(cameras, new Date());
         // Each workspace plan allows so many photos per camera a day (services/entitlements.js)
         if (due.length) {
@@ -223,9 +232,16 @@ async function autoCaptureDueCameras() {
         // starts spaced out so EZVIZ is not hit in a burst
         const started = Date.now();
         let saved = 0;
-        await runPool(due, { limit: CAPTURE_CONCURRENCY, minStartGapMs: 1000 }, async (serial) => {
+        const capture = async (serial) => {
             if (await captureAndSaveSnapshot(serial)) saved++;
-        });
+        };
+        // A CamOS server camera's capture is synchronous and may wait up to 60 s for a camera on 4G: its own pool, so it
+        // never holds a place of the EZVIZ cameras
+        const slow = new Set(cameras.filter(c => c.platform === 'camosServer').map(c => c.deviceSerial));
+        await Promise.all([
+            runPool(due.filter(serial => !slow.has(serial)), { limit: CAPTURE_CONCURRENCY, minStartGapMs: 1000 }, capture),
+            runPool(due.filter(serial => slow.has(serial)), { limit: CAMOS_SERVER_CONCURRENCY, minStartGapMs: 1000 }, capture)
+        ]);
         console.log(`✅ Captured ${due.length} camera(s) in ${Math.round((Date.now() - started) / 1000)}s`);
         return { cameras: due.length, saved };
     } catch (error) {

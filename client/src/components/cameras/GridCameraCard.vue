@@ -13,7 +13,7 @@
             class="w-full h-full object-cover"
             @error="thumbError = true"
           />
-          <img v-else-if="isCamos" src="/images/camos-logo.png" alt="" class="w-7 h-7 object-contain" data-test="camos-logo" />
+          <img v-else-if="isCamos || isCamosServer" src="/images/camos-logo.png" alt="" class="w-7 h-7 object-contain" data-test="camos-logo" />
           <el-icon v-else :size="20"><VideoCamera /></el-icon>
           <!-- Status Dot -->
           <span
@@ -240,7 +240,7 @@
         <!-- Platform, power and stream tags live here so the header keeps the name and serial readable -->
         <!-- Camera platform (EZVIZ cloud, CamOS on AWS IoT Core) -->
         <!-- (a simulated camera shows only its Simulated tag) -->
-        <el-tag v-if="!camera.simulated" :type="isCamos ? 'primary' : 'info'" effect="plain" size="small" class="shrink-0" data-test="platform-badge">
+        <el-tag v-if="!camera.simulated" :type="isCamos || isCamosServer ? 'primary' : 'info'" effect="plain" size="small" class="shrink-0" data-test="platform-badge">
           {{ t(`cameras.platform.${platform}`) }}
         </el-tag>
         <!-- CamOS: uplink with its signal bars, and the battery (power mode in its tooltip), as on a phone -->
@@ -258,7 +258,7 @@
           <el-tag type="success" effect="light" size="small" class="shrink-0" data-test="demo-badge">{{ t('cameras.demo.tag') }}</el-tag>
         </el-tooltip>
         <!-- HD Stream Quality Tag -->
-        <el-tag v-if="!isCamos && !camera.simulated" type="info" effect="plain" size="small" class="shrink-0">HD</el-tag>
+        <el-tag v-if="!isCamos && !isCamosServer && !camera.simulated" type="info" effect="plain" size="small" class="shrink-0">HD</el-tag>
         <span class="grid-cam__meta font-mono truncate min-w-0" :title="camera.model || camera.deviceType">
           {{ formatModel(camera.model || camera.deviceType) }}
         </span>
@@ -362,6 +362,8 @@ const copiedSn = ref(false);
 // Platform: EZVIZ cloud camera (default) or a CamOS trap camera on AWS IoT Core
 const platform = computed(() => props.camera?.platform || 'ezviz');
 const isCamos = computed(() => platform.value === 'camos' || platform.value === 'kinesis');
+// A camera of a CamOS server: its live view is in the detail view (HLS from the CamOS server); the card keeps its latest photo
+const isCamosServer = computed(() => platform.value === 'camosServer');
 const sleeping = computed(() => !!props.camera?.device?.sleeping);
 const nextWakeAt = computed(() => props.camera?.device?.nextWakeAt || props.camera?.device?.wakeAt || null);
 const nextWakeText = computed(() => (nextWakeAt.value
@@ -400,7 +402,7 @@ const savingCode = ref(false);
 let playerInstance = null;
 
 const formatModel = (val) => {
-  if (!val) return isCamos.value ? 'CamOS ESP32' : 'EZVIZ Smart';
+  if (!val) return isCamosServer.value ? 'CamOS' : isCamos.value ? 'CamOS ESP32' : 'EZVIZ Smart';
   if (val.length > 20) {
     return val.substring(0, 18) + '...';
   }
@@ -496,6 +498,7 @@ const startCamosLive = async () => {
 const startLiveStream = async () => {
   // A simulated camera has no live view: its latest photo stays on the card (the Simulated tag says why)
   if (props.camera?.simulated) return;
+  if (isCamosServer.value) return;
   if (isCamos.value) return startCamosLive();
   if (liveClosed.value) {
     hasError.value = true;

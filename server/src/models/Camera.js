@@ -16,7 +16,7 @@ const shareSchema = new mongoose.Schema({
     orgRole: { type: String, enum: ['owner', 'manager', 'member', null], default: null }
 }, { _id: false });
 
-const PLATFORMS = ['ezviz', 'camos', 'kinesis', 'simulated'];
+const PLATFORMS = ['ezviz', 'camos', 'camosServer', 'kinesis', 'simulated'];
 
 /**
  * A CamOS camera (ESP32 trap, AMB82) reached through AWS IoT Core and the device API
@@ -95,6 +95,14 @@ const deviceSchema = new mongoose.Schema({
     locateRequestedAt: { type: Date, default: undefined },
     // The last low_power event (firmware 0.9.2-rc.21): { at, voltage, percent, charging, critical, sleepS }
     lowPower: { type: mongoose.Schema.Types.Mixed, default: undefined },
+    // The last firmware, tamper, SD or reset notice of a CamOS server camera (services/camosServerService.js): { type, at, data }
+    lastEvent: { type: mongoose.Schema.Types.Mixed, default: undefined },
+    // The ids of the last CamOS server events that sent an alert, so a redelivery or the catch-up sends none twice
+    eventIds: { type: [String], default: undefined },
+    // When the last online or offline notice of a CamOS server camera happened (its own `ts`): an older one is not applied
+    statusAt: { type: Date, default: undefined },
+    // The CamOS server no longer gives us this camera (handed to another tenant, reset): FlyBot stops asking it for photos
+    deactivatedAt: { type: Date, default: undefined },
     // An administrator let the camera register again in place (its NVS was erased)
     reregisterAllowedAt: { type: Date, default: undefined },
     shadow: {

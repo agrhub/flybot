@@ -100,7 +100,7 @@
         />
         <div class="flex flex-wrap items-center gap-2 mt-4">
           <span class="dash-label">{{ t('dashboards.addWidget') }}:</span>
-          <el-button v-for="type in WIDGET_TYPES" :key="type" size="small" :icon="Plus" @click="addWidget(type)">
+          <el-button v-for="type in addableTypes" :key="type" size="small" :icon="Plus" @click="addWidget(type)">
             {{ t(`dashboards.widgetTypes.${type}`) }}
           </el-button>
         </div>
@@ -159,7 +159,7 @@
             <ReportRangePicker v-if="editingWidget.range" v-model="editingWidget.range" />
           </div>
         </el-form-item>
-        <el-form-item v-if="['trend', 'catchesByTrap', 'dailyTable'].includes(editingWidget.type)" :label="t('filters.granularity')">
+        <el-form-item v-if="['trend', 'catchesByTrap', 'dailyTable', 'detectionHistory'].includes(editingWidget.type)" :label="t('filters.granularity')">
           <el-segmented v-model="editingWidget.granularity" :options="granularityOptions" />
         </el-form-item>
         <el-form-item :label="t('filters.status')">
@@ -370,6 +370,9 @@ const cancelEditing = () => {
 watch(() => [...draft.cameraSerials], (serials) => {
   for (const w of draft.widgets) w.cameraSerials = w.cameraSerials.filter(s => serials.includes(s));
 });
+
+// A report shows each kind of widget once: the ones already in it are not offered again
+const addableTypes = computed(() => WIDGET_TYPES.filter(type => !draft.widgets.some(w => w.type === type)));
 
 const indexOf = (widget) => draft.widgets.findIndex(w => w.id === widget.id);
 const move = (widget, delta) => {

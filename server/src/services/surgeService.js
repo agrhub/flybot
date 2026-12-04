@@ -17,7 +17,7 @@ const SURGE_MIN_COUNT = 5;
 async function detectSurge(deviceSerial, now = new Date()) {
     const todayKey = dayKeyOf(now);
     const baseKey = dayKeyOf(now.getTime() - SURGE_DAYS * DAY_MS);
-    const rows = await DailyStat.find({ deviceSerial, day: { $in: [todayKey, baseKey] } }).select('day peak').lean();
+    const rows = await DailyStat.find({ deviceSerial, simulated: { $ne: true }, day: { $in: [todayKey, baseKey] } }).select('day peak').lean();
     const today = rows.find(r => r.day === todayKey)?.peak;
     const base = rows.find(r => r.day === baseKey)?.peak;
     if (today === undefined || base === undefined) return null;
